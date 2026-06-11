@@ -1,0 +1,75 @@
+{
+  "entities": {
+    "Exam": {
+      "title": "Exam Record",
+      "description": "Represents an uploaded exam for pneumonia analysis",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier"
+        },
+        "insurance_id": {
+          "type": "string",
+          "description": "Patient insurance number"
+        },
+        "image_data": {
+          "type": "string",
+          "description": "Base64 encoded image data (in a real app, prefer Cloud Storage URL)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "REJECTED"],
+          "description": "Approval status of the exam"
+        },
+        "prediction": {
+          "type": "string",
+          "enum": ["Pneumonia", "Normal", "Desconhecido"],
+          "description": "AI prediction"
+        },
+        "confidence": {
+          "type": "number",
+          "description": "AI confidence level"
+        },
+        "date": {
+          "type": "string",
+          "description": "Date of upload"
+        },
+        "zoom_link": {
+          "type": "string",
+          "description": "Zoom link for consultation"
+        },
+        "userId": {
+          "type": "string",
+          "description": "UID of the user who uploaded the exam"
+        }
+      },
+      "required": ["userId", "insurance_id", "status"]
+    },
+    "User": {
+        "title": "User Profile",
+        "description": "Represents a system user",
+        "type": "object",
+        "properties": {
+            "role": {
+                "type": "string",
+                "enum": ["doctor", "patient"]
+            },
+            "email": {
+                "type": "string"
+            }
+        },
+        "required": ["role", "email"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User roles and profiles"
+    },
+    "/exams/{examId}": {
+      "schema": "Exam",
+      "description": "Exams uploaded by patients"
+    }
+  }
+}

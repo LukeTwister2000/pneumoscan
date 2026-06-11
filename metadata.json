@@ -1,0 +1,8 @@
+{
+  "name": "PneumoScan Connect",
+  "description": "Sistema clinico para auxilio ao diagnostico de pneumonia com fluxo medico-paciente e IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
