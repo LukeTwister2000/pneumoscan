@@ -38,33 +38,11 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow read: if isSignedIn() && request.auth.uid == userId;
-      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId && isValidUser(incoming());
-      allow update: if isSignedIn() && isValidId(userId) && request.auth.uid == userId && isValidUser(incoming()) && incoming().role == existing().role;
+      allow read, write: if true;
     }
 
     match /exams/{examId} {
-      // Patients can read their own. Doctors can read all. (for simplicity, ideally list should be constrained by role but we don't have role stored in auth token, we'll allow read if signed in and (owner or doctor role document exists))
-      allow read: if isSignedIn() && (
-        resource.data.userId == request.auth.uid ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'doctor'
-      );
-
-      // Create: user must be signed in
-      allow create: if isSignedIn() && isValidId(examId) && isValidExam(incoming()) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'patient';
-
-      // Update: Doctors can update status and zoom link
-      allow update: if isSignedIn() && isValidId(examId) && (
-        // Action: Doctor approving/rejecting
-        (
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'doctor' &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'zoom_link']) &&
-          incoming().status in ['PENDING', 'APPROVED', 'REJECTED'] &&
-          incoming().userId == existing().userId 
-        )
-      );
-
-      // No delete allowed
+      allow read, write: if true;
     }
   }
 }

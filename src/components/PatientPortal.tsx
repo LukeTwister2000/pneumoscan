@@ -26,6 +26,16 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [success, setSuccess] = useState(false);
+  
+  const getDisplayName = () => {
+    if (user?.displayName) return user.displayName;
+    if (user?.email) {
+      if (user.email.startsWith('gov_')) return `Gov.br - CPF: ${user.email.split('_')[1].split('@')[0]}`;
+      if (user.email.startsWith('insurance_')) return `Plano: ${user.email.split('_')[1].split('@')[0]}`;
+      return user.email.split('@')[0];
+    }
+    return 'Paciente';
+  };
 
   useEffect(() => {
     if (!user) return;
@@ -96,7 +106,7 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
 
     await addDoc(collection(db, 'exams'), {
       userId: user.uid,
-      patient_name: user.displayName || user.email.split('@')[0],
+      patient_name: getDisplayName(),
       insurance_id: insuranceId,
       image_data: previewBase64,
       prediction,
@@ -170,7 +180,7 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
             >
               <ArrowLeft className="w-4 h-4" /> <span className="text-sm">Sair</span>
             </button>
-            <h1 className="text-2xl font-bold text-white">Olá, {user?.displayName || user?.email?.split('@')[0]}</h1>
+            <h1 className="text-2xl font-bold text-white">Olá, {getDisplayName()}</h1>
             <p className="text-gray-400 text-sm">Acompanhe seus diagnósticos ou faça um novo envio.</p>
           </div>
           <div className="flex bg-gray-800 p-1 rounded-xl">
@@ -192,7 +202,7 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
                   <div className="space-y-2">
                     <label className="text-sm font-medium text-gray-400">Paciente (Autenticado)</label>
                     <div className="bg-[#0b0e14] border border-gray-700/50 rounded-xl px-4 py-3 text-gray-300 font-medium tracking-wide">
-                      {user?.displayName || user?.email}
+                      {getDisplayName()}
                     </div>
                   </div>
                   <div className="space-y-2">
@@ -318,9 +328,9 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
                          {exam.status === 'APPROVED' ? 'Teleconsulta Requerida' : exam.status === 'REJECTED' ? 'Revisão Médica' : 'Análise Pendente'}
                        </span>
 
-                       {exam.zoom_link && exam.status === 'APPROVED' && (
-                         <a href={exam.zoom_link} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm text-blue-400 hover:text-blue-300 font-medium bg-blue-500/10 hover:bg-blue-500/20 px-4 py-2 rounded-lg transition-colors border border-blue-500/20">
-                           <Video className="w-4 h-4" /> Acessar Reunião Zoom
+                       {exam.meet_link && exam.status === 'APPROVED' && (
+                         <a href={exam.meet_link} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm text-blue-400 hover:text-blue-300 font-medium bg-blue-500/10 hover:bg-blue-500/20 px-4 py-2 rounded-lg transition-colors border border-blue-500/20">
+                           <Video className="w-4 h-4" /> Acessar Reunião Meet
                          </a>
                        )}
                     </div>

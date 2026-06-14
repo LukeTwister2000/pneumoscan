@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ArrowLeft, Stethoscope, Activity, Search, AlertTriangle, CheckCircle2, ShieldCheck, Download, Users, BrainCircuit, Loader2, Image as ImageIcon, BellRing, FileJson, TrendingUp, KeyRound, Lock, Video, Eye, X } from 'lucide-react';
-import { db } from '../firebase';
-import { collection, query, onSnapshot, doc, updateDoc } from 'firebase/firestore';
+import { db, auth } from '../firebase';
+import { collection, query, onSnapshot, doc, updateDoc, getDoc } from 'firebase/firestore';
+import { GoogleAuthProvider, linkWithPopup, signInWithPopup } from 'firebase/auth';
 import { Exam } from '../types';
 import { generatePDFReport, getPDFBlobUrl } from './PDFGenerator';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -42,7 +43,18 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
         examsList.push({ id: doc.id, ...doc.data() });
       });
       
-      examsList.sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      examsList.sort((a,b) => {
+        // High risk (Pneumonia) comes first, then sort by highest confidence
+        // If both are Pneumonia, highest confidence first. If both Normal, lowest confidence first (or date, depending).
+        if (a.prediction === 'Pneumonia' && b.prediction !== 'Pneumonia') return -1;
+        if (b.prediction === 'Pneumonia' && a.prediction !== 'Pneumonia') return 1;
+        
+        if (a.prediction === 'Pneumonia') {
+           return b.confidence - a.confidence;
+        } else {
+           return new Date(b.date).getTime() - new Date(a.date).getTime();
+        }
+      });
       setExams(examsList);
       setLoading(false);
 
@@ -87,12 +99,72 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
       const examRef = doc(db, 'exams', id.toString());
       const updates: any = { status };
       if (status === 'APPROVED') {
-        updates.zoom_link = `https://zoom.us/j/${Math.floor(1000000000 + Math.random() * 9000000000)}?pwd=TELEMEDICINA123`;
+        const confirmed = window.confirm("Você concorda em criar uma sala no Google Meet e enviar um e-mail de confirmação pelo Gmail para o paciente?");
+        if (!confirmed) { setActionLoading(false); return; }
+
+        const provider = new GoogleAuthProvider();
+        provider.addScope('https://www.googleapis.com/auth/gmail.send');
+        provider.addScope('https://www.googleapis.com/auth/meetings.space.created');
+        
+        let accessToken = '';
+        if (user?.isAnonymous) {
+          const result = await linkWithPopup(auth.currentUser!, provider);
+          const credential = GoogleAuthProvider.credentialFromResult(result);
+          accessToken = credential?.accessToken || '';
+        } else {
+          const result = await signInWithPopup(auth, provider);
+          const credential = GoogleAuthProvider.credentialFromResult(result);
+          accessToken = credential?.accessToken || '';
+        }
+        
+        if (!accessToken) throw new Error('Falha na autorização do Google');
+        
+        const meetRes = await fetch('https://meet.googleapis.com/v2/spaces', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        const meetData = await meetRes.json();
+        
+        if (meetData.meetingUri) {
+             updates.meet_link = meetData.meetingUri;
+             
+             // Setup and Send Gmail
+             const patientExam = exams.find(e => e.id === id);
+             let patientEmail = 'paciente@example.com';
+             if (patientExam && patientExam.userId) {
+                const patientSnap = await getDoc(doc(db, 'users', patientExam.userId));
+                if (patientSnap.exists() && patientSnap.data().email) {
+                    patientEmail = patientSnap.data().email;
+                }
+             }
+
+             // Handle utf-8 encoding for subject correctly
+             const subjectText = 'Teleconsulta Confirmada - PneumoScan';
+             const encodedSubject = `=?utf-8?B?${btoa(unescape(encodeURIComponent(subjectText)))}?=`;
+
+             const emailBody = `To: ${patientEmail}\r\n` +
+                               `Subject: ${encodedSubject}\r\n` +
+                               `Content-Type: text/plain; charset="UTF-8"\r\n\r\n` +
+                               `Sua teleconsulta para análise radiográfica foi pré-aprovada!\r\n` +
+                               `Acesse a sala virtual do Google Meet aqui: ${meetData.meetingUri}\r\n`;
+
+             const encodedEmail = btoa(unescape(encodeURIComponent(emailBody)))
+                .replace(/\+/g, '-')
+                .replace(/\//g, '_')
+                .replace(/=+$/, '');
+             
+             await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ raw: encodedEmail }),
+             });
+        }
       }
       await updateDoc(examRef, updates);
     } catch (e) {
       console.error(e);
-      alert('Erro ao atualizar status do exame.');
+      alert('Erro ao atualizar status do exame. Verifique o console.');
     } finally {
       setActionLoading(false);
     }
@@ -232,7 +304,9 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
           </button>
           <div className="flex items-center gap-2">
             <Stethoscope className="w-7 h-7 text-red-500" />
-            <h1 className="text-xl font-bold tracking-tight text-white hidden sm:block">Painel Clínico <span className="text-gray-500 font-normal">| Dr(a). {user?.displayName?.split(' ')[0] || user?.email?.split('@')[0]}</span></h1>
+            <h1 className="text-xl font-bold tracking-tight text-white hidden sm:block">
+              Painel Clínico <span className="text-gray-500 font-normal">| Dr(a). {user?.displayName || (user?.email?.includes('@doctor.local') ? 'CRM ' + user.email.split('@')[0].toUpperCase() : user?.email?.split('@')[0])}</span>
+            </h1>
           </div>
         </div>
         
@@ -497,9 +571,9 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
                       <p className="text-gray-400 font-medium">
                         Status atual: <span className="text-white font-bold">{selectedExam.status === 'APPROVED' ? 'Aprovado para Teleconsulta' : 'Analise Rejeitada/Revisão'}</span>
                       </p>
-                      {selectedExam.zoom_link && selectedExam.status === 'APPROVED' && (
-                        <a href={selectedExam.zoom_link} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm text-emerald-400 hover:text-emerald-300 font-medium bg-emerald-500/10 px-4 py-2 rounded-lg transition-colors border border-emerald-500/20">
-                           <Video className="w-4 h-4" /> Entrar na Sala (Zoom Meeting)
+                      {selectedExam.meet_link && selectedExam.status === 'APPROVED' && (
+                        <a href={selectedExam.meet_link} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm text-emerald-400 hover:text-emerald-300 font-medium bg-emerald-500/10 px-4 py-2 rounded-lg transition-colors border border-emerald-500/20">
+                           <Video className="w-4 h-4" /> Entrar na Sala (Google Meet)
                         </a>
                       )}
                     </div>

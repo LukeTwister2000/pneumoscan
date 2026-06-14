@@ -8,7 +8,8 @@ export interface Exam {
   prediction: string;
   confidence: number;
   status: string; // "PENDING", "APPROVED", "REJECTED"
+  userId?: string;
   created_at?: string;
   date: string;
-  zoom_link?: string;
+  meet_link?: string;
 }
