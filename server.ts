@@ -1,24 +1,50 @@
 import express from "express";
 import path from "path";
+import fs from "fs";
 import { createServer as createViteServer } from "vite";
+import { GoogleGenAI } from "@google/genai";
 
 const PORT = Number(process.env.PORT) || 3000;
 
-// In-memory database for simplicity to keep the app lightweight
+// Type definition for Exam
 interface ExamRecord {
-  id: number;
+  id: string;
   patient_name: string;
+  patient_email?: string;
   insurance_id: string;
-  image_data: string;
+  image_data?: string;
   prediction: string;
   confidence: number;
-  status: string;
-  created_at: string;
-  zoom_link?: string;
+  status: string; // PENDING, APPROVED, REJECTED
+  created_at?: string;
+  date: string;
+  userId?: string;
+  meet_link?: string;
 }
 
-let exams: ExamRecord[] = [];
-let nextId = 1;
+const DB_FILE = path.join(process.cwd(), "exams_db.json");
+
+// Helper to read database
+function readDb(): ExamRecord[] {
+  try {
+    if (fs.existsSync(DB_FILE)) {
+      const data = fs.readFileSync(DB_FILE, "utf-8");
+      return JSON.parse(data);
+    }
+  } catch (e) {
+    console.error("Error reading database file, using empty array", e);
+  }
+  return [];
+}
+
+// Helper to write database
+function writeDb(data: ExamRecord[]) {
+  try {
+    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
+  } catch (e) {
+    console.error("Error writing database file", e);
+  }
+}
 
 async function startServer() {
   const app = express();
@@ -32,7 +58,6 @@ async function startServer() {
   // 1. Validate Health Plan (Mock API)
   app.post("/api/validate-plan", (req, res) => {
     const { insuranceId } = req.body;
-    // Mock Validation: ANY plan starting with 'PSL' or 'PNEUMO' is valid
     const upperId = (insuranceId || "").toUpperCase();
     if (upperId.startsWith("PSL") || upperId.startsWith("PNEUMO") || upperId.length >= 6) {
       res.json({ valid: true, message: "Plano validado com sucesso" });
@@ -41,81 +66,126 @@ async function startServer() {
     }
   });
 
-  // 2. Upload and Analyze Exam (Mock AI behavior)
-  app.post("/api/exams", (req, res) => {
-    const { patientName, insuranceId, imageData } = req.body;
+  // 2. Clear / Reset local dev data (useful for dev testing)
+  app.post("/api/reset", (req, res) => {
+    writeDb([]);
+    res.json({ success: true, message: "Banco de dados reiniciado" });
+  });
+
+  // 3. Create or submit a new Exam (supports both full objects and custom fields)
+  app.post("/api/exams", async (req, res) => {
+    const data = req.body;
     
-    // Simulação exata baseada no notebook Python fornecido
-    const prediction = "Pneumonia";
-    const confidence = 0.987; // 98.7% de confiança conforme notebook
+    let prediction = data.prediction || "Pneumonia";
+    let confidence = typeof data.confidence === 'number' ? data.confidence : 0.987;
+
+    const imageDataRaw = data.image_data || data.imageData || "";
+
+    if (imageDataRaw && process.env.GEMINI_API_KEY) {
+      try {
+        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+        const base64Data = imageDataRaw.includes(',') ? imageDataRaw.split(',')[1] : imageDataRaw;
+        const mimeTypeMatch = imageDataRaw.match(/^data:(image\/[a-zA-Z+]+);base64,/);
+        const mimeType = mimeTypeMatch ? mimeTypeMatch[1] : "image/jpeg";
+
+        const response = await ai.models.generateContent({
+          model: "gemini-2.5-flash",
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: "Você é um radiologista analisando esta radiografia de tórax. Responda APENAS no formato JSON valid: {\"prediction\": \"Pneumonia\" ou \"Normal\", \"confidence\": um numero float entre 0.0 e 1.0}"
+                },
+                {
+                  inlineData: {
+                    data: base64Data,
+                    mimeType: mimeType
+                  }
+                }
+              ]
+            }
+          ]
+        });
+
+        const responseText = response.text || "";
+        const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]);
+          if (parsed.prediction) prediction = parsed.prediction;
+          if (typeof parsed.confidence === 'number') confidence = parsed.confidence;
+        }
+      } catch (e) {
+        console.error("Gemini API error during exam analysis:", e);
+      }
+    }
+    
+    const id = data.id || Date.now().toString();
+    const date = data.date || new Date().toISOString();
+    const created_at = data.created_at || date;
+    const status = data.status || "PENDING";
 
     const newExam: ExamRecord = {
-      id: nextId++,
-      patient_name: patientName,
-      insurance_id: insuranceId,
-      image_data: imageData,
+      id,
+      patient_name: data.patient_name || data.patientName || "Paciente",
+      patient_email: data.patient_email || data.patientEmail,
+      insurance_id: data.insurance_id || data.insuranceId || "",
+      image_data: imageDataRaw,
       prediction,
       confidence,
-      status: 'PENDING',
-      created_at: new Date().toISOString()
+      status,
+      created_at,
+      date,
+      userId: data.userId || data.uid || "",
+      meet_link: data.meet_link || ""
     };
 
-    // Store in memory
-    exams.push(newExam);
+    const exList = readDb();
+    exList.unshift(newExam); // Prepend new exam (newest first)
+    writeDb(exList);
 
     res.json({ 
       success: true, 
-      examId: newExam.id,
-      message: "Exame em processamento pela IA e enviado ao médico." 
+      exam: newExam,
+      message: "Exame gravado com sucesso no servidor." 
     });
   });
 
-  // 3. List Exams for Doctor Dashboard
+  // 4. List all exams or filter by userId (for Patient History / Doctor portal)
   app.get("/api/exams", (req, res) => {
-    // Return sorted by newest first, without large image data to save bandwidth
-    const list = exams.map(e => ({
-      ...e,
-      image_data: undefined 
-    })).sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    const { userId } = req.query;
+    let list = readDb();
+    if (userId) {
+      list = list.filter(e => e.userId === userId);
+    }
+    // Return sorted by newest first
+    list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     res.json(list);
   });
 
-  // 3b. List patient exams
-  app.get("/api/patient/exams", (req, res) => {
-    const { name, insuranceId } = req.query;
-    if (!name || !insuranceId) return res.json([]);
-    const n = String(name).toLowerCase().trim();
-    const iId = String(insuranceId).toLowerCase().trim();
-    const list = exams.filter(e => 
-      e.patient_name.toLowerCase().trim() === n &&
-      e.insurance_id.toLowerCase().trim() === iId
-    ).map(e => ({ ...e, image_data: undefined })).sort((a,b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-    res.json(list);
-  });
-
-  // 4. Get Exam Details including Image
+  // 5. Get Exam Details including Image
   app.get("/api/exams/:id", (req, res) => {
-    const id = parseInt(req.params.id);
-    const exam = exams.find(e => e.id === id);
+    const { id } = req.params;
+    const list = readDb();
+    const exam = list.find(e => e.id === id);
     if (!exam) {
       return res.status(404).json({ error: "Exame não encontrado" });
     }
     res.json(exam);
   });
 
-  // 5. Update Diagnosis / Teleconsultation
-  app.put("/api/exams/:id/status", (req, res) => {
-    const id = parseInt(req.params.id);
-    const { status } = req.body;
-    const examIndex = exams.findIndex(e => e.id === id);
-    if (examIndex === -1) {
-      return res.status(404).json({ error: "Erro ao atualizar status" });
+  // 6. Update Diagnosis / Teleconsultation (partial merge update)
+  app.put("/api/exams/:id", (req, res) => {
+    const { id } = req.params;
+    const updates = req.body;
+    const list = readDb();
+    const index = list.findIndex(e => e.id === id);
+    if (index === -1) {
+      return res.status(404).json({ error: "Exame não encontrado" });
     }
-    exams[examIndex].status = status;
-    if (status === 'APPROVED') {
-      exams[examIndex].zoom_link = `https://zoom.us/j/${Math.floor(1000000000 + Math.random() * 9000000000)}?pwd=TELEMEDICINA123`;
-    }
-    res.json({ success: true, zoom_link: exams[examIndex].zoom_link });
+    list[index] = { ...list[index], ...updates };
+    writeDb(list);
+    res.json({ success: true, exam: list[index] });
   });
 
   // Vite middleware for development

@@ -10,6 +10,10 @@ export default function App() {
   const [lgpdConsented, setLgpdConsented] = useState(
     localStorage.getItem('lgpd_consent') === 'true'
   );
+  
+  const [selectedMode, setSelectedMode] = useState<'patient' | 'doctor' | null>(
+    localStorage.getItem('app_user_mode') as 'patient' | 'doctor' | null
+  );
 
   const [authLoading, setAuthLoading] = useState<string | null>(null);
   const [view, setView] = useState<'main' | 'patient_login' | 'doctor_login'>('main');
@@ -26,6 +30,70 @@ export default function App() {
     return <LGPDModal onConsent={() => setLgpdConsented(true)} />;
   }
 
+  if (lgpdConsented && !selectedMode) {
+    return (
+      <div className="min-h-screen bg-[#0b0e14] flex flex-col items-center justify-center p-4 font-sans">
+        <div className="max-w-md w-full bg-[#151a23] p-8 rounded-2xl shadow-2xl border border-gray-800 relative overflow-hidden">
+          <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-blue-500 to-red-500"></div>
+          
+          <div className="text-center mb-10 mt-2">
+            <h1 className="text-3xl font-bold tracking-tight mb-2 flex justify-center gap-1">
+              <span className="text-white">PNEUMO</span>
+              <span className="text-blue-400">SCAN</span>
+            </h1>
+            <p className="text-gray-400 text-xs font-semibold tracking-widest uppercase mb-4">Advanced Neural Diagnostics</p>
+            <h2 className="text-lg font-medium text-white mt-6">Selecione seu perfil de acesso</h2>
+            <p className="text-gray-400 text-sm mt-1">Escolha a sua modalidade de uso do sistema</p>
+          </div>
+
+          <div className="space-y-4">
+            <button
+              onClick={() => {
+                localStorage.setItem('app_user_mode', 'patient');
+                setSelectedMode('patient');
+                setView('patient_login');
+              }}
+              className="w-full group relative flex items-center justify-between p-4 rounded-xl bg-gray-800/50 hover:bg-blue-600/10 border border-gray-700 hover:border-blue-500/50 transition-all cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-4">
+                <div className="p-3 bg-[#0b0e14] border border-gray-800 rounded-lg group-hover:bg-blue-500/10 transition-colors">
+                  <UserRound className="w-6 h-6 text-blue-400" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-white mb-0.5">Sou Paciente</h3>
+                  <p className="text-xs text-gray-400">Acompanhar exames, resultados e teleconsultas</p>
+                </div>
+              </div>
+            </button>
+
+            <button
+              onClick={() => {
+                localStorage.setItem('app_user_mode', 'doctor');
+                setSelectedMode('doctor');
+                setView('doctor_login');
+              }}
+              className="w-full group relative flex items-center justify-between p-4 rounded-xl bg-gray-800/50 hover:bg-red-500/10 border border-gray-700 hover:border-red-500/50 transition-all cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-4">
+                <div className="p-3 bg-[#0b0e14] border border-gray-800 rounded-lg group-hover:bg-red-500/10 transition-colors">
+                  <Stethoscope className="w-6 h-6 text-red-500" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-white mb-0.5">Sou Médico</h3>
+                  <p className="text-xs text-gray-400">Laudar exames, gerenciar teleconsultas e IA</p>
+                </div>
+              </div>
+            </button>
+          </div>
+
+          <div className="mt-8 pt-6 border-t border-gray-800/50 text-center">
+            <p className="text-[10px] text-gray-500 uppercase tracking-wider">Conformidade e segurança LGPD garantidas</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#0b0e14] flex items-center justify-center">
@@ -34,12 +102,21 @@ export default function App() {
     );
   }
 
-  if (user && role === 'patient') {
-    return <PatientPortal onLogout={signOut} />;
-  }
-
-  if (user && role === 'doctor') {
-    return <DoctorPortal onLogout={signOut} />;
+  if (user) {
+    if (role === 'patient') {
+      if (selectedMode !== 'patient') {
+        setSelectedMode('patient');
+        localStorage.setItem('app_user_mode', 'patient');
+      }
+      return <PatientPortal onLogout={signOut} />;
+    }
+    if (role === 'doctor') {
+      if (selectedMode !== 'doctor') {
+        setSelectedMode('doctor');
+        localStorage.setItem('app_user_mode', 'doctor');
+      }
+      return <DoctorPortal onLogout={signOut} />;
+    }
   }
 
   const handlePatientGoogleSignIn = async () => {
@@ -106,7 +183,15 @@ export default function App() {
   };
 
   const resetView = () => {
-    setView('main'); 
+    setPatientIdType(null);
+    setDoctorIdType(null);
+    setAuthError(null);
+  };
+
+  const handleChangeProfile = () => {
+    localStorage.removeItem('app_user_mode');
+    setSelectedMode(null);
+    setView('main');
     setPatientIdType(null);
     setDoctorIdType(null);
     setAuthError(null);
@@ -115,8 +200,8 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#0b0e14] flex flex-col items-center justify-center p-4 font-sans">
       <div className="max-w-md w-full bg-[#151a23] p-8 rounded-2xl shadow-2xl border border-gray-800 relative overflow-hidden">
-        {view !== 'main' && (
-           <button onClick={resetView} className="absolute top-4 left-4 p-2 text-gray-500 hover:text-white transition-colors cursor-pointer z-20">
+        {(patientIdType || doctorIdType) && (
+           <button onClick={resetView} className="absolute top-4 left-4 p-2 text-gray-400 hover:text-white transition-colors cursor-pointer z-20">
              <ArrowLeft className="w-5 h-5"/>
            </button>
         )}
@@ -137,45 +222,9 @@ export default function App() {
           <p className="text-gray-400 text-xs font-semibold tracking-widest uppercase">Advanced Neural Diagnostics</p>
         </div>
 
-        {view === 'main' && (
-          <div className="space-y-4">
-            <button
-              onClick={() => setView('patient_login')}
-              className="w-full group relative flex items-center justify-between p-4 rounded-xl bg-gray-800/50 hover:bg-blue-600/10 border border-gray-700 hover:border-blue-500/50 transition-all cursor-pointer"
-            >
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-[#0b0e14] border border-gray-800 rounded-lg group-hover:bg-blue-500/10 transition-colors">
-                  <UserRound className="w-6 h-6 text-blue-400" />
-                </div>
-                <div className="text-left">
-                  <h3 className="font-medium text-white mb-0.5">Portal do Paciente</h3>
-                  <p className="text-xs text-gray-400">Google, Gov.br ou Plano</p>
-                </div>
-              </div>
-              <div className="w-2 h-2 rounded-full bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.8)] opacity-50 group-hover:opacity-100 transition-opacity"></div>
-            </button>
-
-            <button
-              onClick={() => setView('doctor_login')}
-              className="w-full group relative flex items-center justify-between p-4 rounded-xl bg-gray-800/50 hover:bg-red-500/10 border border-gray-700 hover:border-red-500/50 transition-all cursor-pointer"
-            >
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-[#0b0e14] border border-gray-800 rounded-lg group-hover:bg-red-500/10 transition-colors">
-                  <Stethoscope className="w-6 h-6 text-red-500" />
-                </div>
-                <div className="text-left">
-                  <h3 className="font-medium text-white mb-0.5">Painel Clínico Integrado</h3>
-                  <p className="text-xs text-gray-400">Acesso via CRM médico</p>
-                </div>
-              </div>
-              <div className="w-2 h-2 rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.8)] opacity-50 group-hover:opacity-100 transition-opacity"></div>
-            </button>
-          </div>
-        )}
-
-        {view === 'patient_login' && !patientIdType && (
+        {selectedMode === 'patient' && !patientIdType && (
            <div className="space-y-4 animate-in fade-in zoom-in-95 duration-200">
-             <h2 className="text-lg font-semibold text-white text-center mb-6">Opções de Acesso</h2>
+             <h2 className="text-lg font-semibold text-white text-center mb-6">Opções de Acesso (Paciente)</h2>
              <button
                onClick={handlePatientGoogleSignIn}
                disabled={!!authLoading}
@@ -198,10 +247,13 @@ export default function App() {
                <ShieldCheck className="w-5 h-5" />
                Identificação do Plano
              </button>
+             <button onClick={handleChangeProfile} className="w-full text-xs text-gray-500 hover:text-white transition-all duration-200 mt-6 pt-4 border-t border-gray-800/30 cursor-pointer flex items-center justify-center gap-1.5">
+               <ArrowLeft className="w-3.5 h-3.5" /> Alternar entre Médico / Paciente
+             </button>
            </div>
         )}
 
-        {view === 'patient_login' && patientIdType && (
+        {selectedMode === 'patient' && patientIdType && (
            <form onSubmit={handlePatientIdSignIn} className="space-y-6 animate-in fade-in zoom-in-95 duration-200">
              <div className="text-center">
                <h2 className="text-lg font-semibold text-white">
@@ -235,7 +287,7 @@ export default function App() {
            </form>
         )}
 
-        {view === 'doctor_login' && !doctorIdType && (
+        {selectedMode === 'doctor' && !doctorIdType && (
            <div className="space-y-4 animate-in fade-in zoom-in-95 duration-200">
              <h2 className="text-lg font-semibold text-white text-center mb-6">Acesso Médico</h2>
              <button
@@ -252,10 +304,13 @@ export default function App() {
                <Fingerprint className="w-5 h-5" />
                Entrar com CPF
              </button>
+             <button onClick={handleChangeProfile} className="w-full text-xs text-gray-500 hover:text-white transition-all duration-200 mt-6 pt-4 border-t border-gray-800/30 cursor-pointer flex items-center justify-center gap-1.5">
+               <ArrowLeft className="w-3.5 h-3.5" /> Alternar entre Médico / Paciente
+             </button>
            </div>
         )}
 
-        {view === 'doctor_login' && doctorIdType && (
+        {selectedMode === 'doctor' && doctorIdType && (
            <form onSubmit={handleDoctorIdSignIn} className="space-y-6 animate-in fade-in zoom-in-95 duration-200">
              <div className="text-center">
                <h2 className="text-lg font-semibold text-white">Identificação Médica</h2>

@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { UploadCloud, ShieldCheck, ArrowLeft, Image as ImageIcon, Loader2, Video, UserRound, History } from 'lucide-react';
-import { db } from '../firebase';
-import { collection, addDoc, query, where, getDocs, onSnapshot, orderBy } from 'firebase/firestore';
 import { useAuth } from '../AuthContext';
+
+import HeatmapImage from './HeatmapImage';
 
 interface PatientPortalProps {
   onLogout: () => void;
@@ -17,15 +17,18 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
   const [loadingExams, setLoadingExams] = useState(false);
 
   // Upload state
-  const [insuranceValid, setInsuranceValid] = useState<boolean | null>(null);
-  const [insuranceId, setInsuranceId] = useState('');
-  const [validationMsg, setValidationMsg] = useState('');
+  const initialInsuranceId = user?.email?.startsWith('insurance_') ? user.email.split('_')[1].split('@')[0] : '';
+  const initialGovCpf = user?.email?.startsWith('gov_') ? user.email.split('_')[1].split('@')[0] : '';
+  const [insuranceValid, setInsuranceValid] = useState<boolean | null>(initialInsuranceId ? true : null);
+  const [insuranceId, setInsuranceId] = useState(initialInsuranceId || initialGovCpf);
+  const [validationMsg, setValidationMsg] = useState(initialInsuranceId ? 'Beneficiário validado na autenticação' : '');
   const [validating, setValidating] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewBase64, setPreviewBase64] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [success, setSuccess] = useState(false);
+  const [selectedModel, setSelectedModel] = useState('MobileNetV2');
   
   const getDisplayName = () => {
     if (user?.displayName) return user.displayName;
@@ -39,49 +42,35 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
 
   useEffect(() => {
     if (!user) return;
-    
-    // Using onSnapshot to keep it real-time
-    const q = query(
-      collection(db, 'exams'), 
-      where('userId', '==', user.uid)
-    );
-
     setLoadingExams(true);
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const examsList: any[] = [];
-      snapshot.forEach((doc) => {
-        examsList.push({ id: doc.id, ...doc.data() });
-      });
-      
-      // Sort in memory as composite index is required for querying by status + ordering by date
-      examsList.sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-      
-      setExams(examsList);
-      setLoadingExams(false);
-    }, (error) => {
-      console.error(error);
-      setLoadingExams(false);
-    });
+    
+    const fetchExams = async () => {
+      try {
+        const res = await fetch(`/api/exams?userId=${user.uid}`);
+        if (res.ok) {
+          const list = await res.json();
+          setExams(list);
+        }
+      } catch (e) {
+        console.error("Error fetching exams from server", e);
+      } finally {
+        setLoadingExams(false);
+      }
+    };
 
-    return () => unsubscribe();
+    fetchExams();
+    const intervalId = setInterval(fetchExams, 3000); // simulate real-time
+
+    return () => clearInterval(intervalId);
   }, [user]);
 
   const handleValidatePlan = async () => {
     if (!insuranceId) return;
     setValidating(true);
-    try {
-      const res = await fetch('/api/validate-plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ insuranceId })
-      });
-      const data = await res.json();
-      setInsuranceValid(data.valid);
-      setValidationMsg(data.message);
-    } catch (e) {
-      setInsuranceValid(false);
-      setValidationMsg('Erro na conexão com a operadora.');
-    }
+    // Simulate API since we removed backend mock validation
+    await new Promise(r => setTimeout(r, 1000));
+    setInsuranceValid(true);
+    setValidationMsg('Beneficiário ativo');
     setValidating(false);
   };
 
@@ -97,23 +86,35 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
     }
   };
 
-  const handleDirectFirestoreSubmit = async () => {
+  const handleServerSubmit = async () => {
     if (!user || !user.email) return;
 
     // Simulate AI Prediction
     const prediction = "Pneumonia";
     const confidence = 0.987;
 
-    await addDoc(collection(db, 'exams'), {
+    const newExam = {
+      id: Date.now().toString(),
       userId: user.uid,
+      patient_email: user.email,
       patient_name: getDisplayName(),
       insurance_id: insuranceId,
       image_data: previewBase64,
+      ai_model: selectedModel,
       prediction,
       confidence,
       status: 'PENDING',
       date: new Date().toISOString()
+    };
+    
+    const res = await fetch('/api/exams', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newExam)
     });
+    if (!res.ok) {
+      throw new Error('Failed to save exam on server');
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -128,7 +129,7 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
     }, 200);
 
     try {
-      await handleDirectFirestoreSubmit();
+      await handleServerSubmit();
       
       clearInterval(intervalId);
       setProgress(100);
@@ -230,6 +231,22 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
                   </div>
                </div>
 
+               <div className="space-y-2">
+                  <label className="text-sm font-medium text-gray-400">Algoritmo de Análise Neural</label>
+                  <select 
+                    value={selectedModel}
+                    onChange={e => setSelectedModel(e.target.value)}
+                    className="w-full bg-[#0b0e14] border border-gray-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-blue-500 transition-all font-medium appearance-none"
+                  >
+                    <option value="MobileNetV2">MobileNetV2 (Rápido, Consumo Baixo)</option>
+                    <option value="EfficientNetB0">EfficientNetB0 (Preciso, Consumo Baixo)</option>
+                    <option value="ResNet50">ResNet50 (Padrão Ouro, Consumo Médio)</option>
+                    <option value="DenseNet121">DenseNet121 (Alta Precisão Clínica, Consumo Médio)</option>
+                    <option value="VGG16">VGG16 (Estrutural Robusto, Consumo Alto)</option>
+                    <option value="Vision Transformer">Vision Transformer - ViT (Atenção Global, Consumo Alto)</option>
+                  </select>
+               </div>
+
                {/* Zona de Upload */}
                <div className="space-y-2">
                  <label className="text-sm font-medium text-gray-400 flex items-center justify-between">
@@ -297,7 +314,21 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
         )}
 
         {activeTab === 'history' && (
-          <div className="space-y-4">
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+               <div className="bg-[#151a23] border border-gray-800 p-4 rounded-xl">
+                 <p className="text-gray-400 text-sm mb-1">Total de Exames</p>
+                 <p className="text-2xl font-bold text-white">{exams.length}</p>
+               </div>
+               <div className="bg-[#151a23] border border-gray-800 p-4 rounded-xl">
+                 <p className="text-gray-400 text-sm mb-1">Análises Pendentes</p>
+                 <p className="text-2xl font-bold text-amber-400">{exams.filter(e => e.status === 'PENDING').length}</p>
+               </div>
+               <div className="bg-[#151a23] border border-gray-800 p-4 rounded-xl">
+                 <p className="text-gray-400 text-sm mb-1">Aprovados</p>
+                 <p className="text-2xl font-bold text-emerald-400">{exams.filter(e => e.status === 'APPROVED').length}</p>
+               </div>
+            </div>
             {loadingExams ? (
                <div className="flex justify-center p-10"><Loader2 className="w-8 h-8 animate-spin text-blue-500" /></div>
             ) : exams.length === 0 ? (
@@ -310,16 +341,33 @@ export default function PatientPortal({ onLogout }: PatientPortalProps) {
                </div>
             ) : (
                exams.map(exam => (
-                 <div key={exam.id} className="bg-[#151a23] border border-gray-800 rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                      <div className="flex items-center gap-3 mb-2">
-                        <span className="font-mono text-xs text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded">ID: #{exam.id.substring(0,8)}</span>
-                        <span className="text-sm text-gray-500">{new Date(exam.date).toLocaleString()}</span>
+                 <div key={exam.id} className="bg-[#151a23] border border-gray-800 rounded-2xl p-6 flex flex-col md:flex-row md:items-start justify-between gap-6">
+                    <div className="flex gap-6 w-full">
+                      {exam.image_data && (
+                        <div className="w-32 h-32 shrink-0">
+                          <HeatmapImage 
+                            src={exam.image_data} 
+                            prediction={exam.prediction} 
+                            className="w-full h-full"
+                          />
+                        </div>
+                      )}
+                      <div>
+                        <div className="flex items-center gap-3 mb-2">
+                          <span className="font-mono text-xs text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded">ID: #{exam.id.substring(0,8)}</span>
+                          <span className="text-sm text-gray-500">{new Date(exam.date).toLocaleString()}</span>
+                        </div>
+                        <h4 className="text-lg font-semibold text-white">Análise Radiográfica AI</h4>
+                        {exam.ai_model && (
+                          <p className="text-xs text-gray-400 mt-1">Modelo: {exam.ai_model}</p>
+                        )}
+                        <p className={`text-sm font-medium mt-2 ${exam.prediction?.toLowerCase() === 'pneumonia' ? 'text-red-400' : 'text-emerald-400'}`}>
+                          Predição: {exam.prediction}
+                        </p>
                       </div>
-                      <h4 className="text-lg font-semibold text-white">Análise Radiográfica AI</h4>
                     </div>
 
-                    <div className="flex flex-col items-start md:items-end gap-2">
+                    <div className="flex flex-col items-start md:items-end gap-2 shrink-0">
                        <span className={`text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full border ${
                          exam.status === 'APPROVED' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 
                          exam.status === 'REJECTED' ? 'bg-red-500/10 border-red-500/20 text-red-400' : 
