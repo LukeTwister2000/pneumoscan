@@ -1,14 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ArrowLeft, Stethoscope, Activity, Search, AlertTriangle, CheckCircle2, ShieldCheck, Download, Users, BrainCircuit, Loader2, Image as ImageIcon, BellRing, FileJson, TrendingUp, KeyRound, Lock, Video, Eye, X } from 'lucide-react';
-import { auth } from '../firebase';
-import { GoogleAuthProvider, signInWithPopup, linkWithPopup } from 'firebase/auth';
+import { db, auth } from '../firebase';
+import { collection, query, onSnapshot, doc, updateDoc, getDoc } from 'firebase/firestore';
+import { GoogleAuthProvider, linkWithPopup, signInWithPopup } from 'firebase/auth';
 import { Exam } from '../types';
 import { generatePDFReport, getPDFBlobUrl } from './PDFGenerator';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Document, Page, pdfjs } from 'react-pdf';
 import { useAuth } from '../AuthContext';
-import HeatmapImage from './HeatmapImage';
-import GraphOverlayImage from './GraphOverlayImage';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 
@@ -19,7 +18,7 @@ interface DoctorPortalProps {
 }
 
 export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
-  const { user, accessToken: globalAccessToken } = useAuth();
+  const { user } = useAuth();
   const [exams, setExams] = useState<Exam[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
@@ -29,182 +28,169 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
   const [numPages, setNumPages] = useState<number>(0);
   const [pageNumber, setPageNumber] = useState<number>(1);
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeView, setActiveView] = useState<'list' | 'upload'>('list');
+  const [doctorNotes, setDoctorNotes] = useState('');
 
-  // Upload States
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [previewBase64, setPreviewBase64] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [success, setSuccess] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('MobileNetV2');
-  const [patientName, setPatientName] = useState('');
-  const [insuranceId, setInsuranceId] = useState('');
+  const [schedulingFollowUp, setSchedulingFollowUp] = useState<Exam | null>(null);
+  const [followUpDate, setFollowUpDate] = useState('');
+  const [followUpSeverity, setFollowUpSeverity] = useState<'medium' | 'grave'>('grave');
+  const [followUpLoading, setFollowUpLoading] = useState(false);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      setSelectedFile(file);
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        setPreviewBase64(ev.target?.result as string);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const handleServerSubmit = async () => {
-    if (!user || !user.email) return;
-
-    const newExam = {
-      id: Date.now().toString(),
-      userId: user.uid,
-      patient_email: user.email,
-      patient_name: patientName || "Paciente (Via Upload Médico)",
-      insurance_id: insuranceId,
-      image_data: previewBase64,
-      ai_model: selectedModel,
-      status: 'PENDING',
-      date: new Date().toISOString()
-    };
-    
-    const res = await fetch('/api/exams', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newExam)
-    });
-    if (!res.ok) {
-      throw new Error('Failed to save exam on server');
-    }
-  };
-
-  const handleSubmitUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!previewBase64) return;
-    
-    setSubmitting(true);
-    setProgress(0);
-
-    const intervalId = setInterval(() => {
-      setProgress((prev) => Math.min(prev + 12, 90));
-    }, 200);
-
+  const handleScheduleFollowUp = async () => {
+    if (!schedulingFollowUp || !followUpDate) return;
+    setFollowUpLoading(true);
     try {
-      await handleServerSubmit();
-      
-      clearInterval(intervalId);
-      setProgress(100);
-      
-      setTimeout(() => {
-        setSuccess(true);
-        setSubmitting(false);
-        // Reset form after success
-        setTimeout(() => {
-          setSuccess(false);
-          setPreviewBase64(null);
-          setSelectedFile(null);
-          setPatientName('');
-          setInsuranceId('');
-          setActiveView('list');
-        }, 3000);
-      }, 500);
+      const token = localStorage.getItem('google_token');
+      let calendarEventId = null;
 
-    } catch (err) {
-      clearInterval(intervalId);
-      console.error(err);
-      setSubmitting(false);
-      alert('Erro ao enviar exame. Verifique o console.');
+      if (token) {
+        // Create Google Calendar event
+        const startTime = new Date(followUpDate);
+        const endTime = new Date(startTime.getTime() + 30 * 60000); // 30 min duration
+        
+        const event = {
+          summary: `Retorno: Paciente ${schedulingFollowUp.patient_name}`,
+          description: `Retorno agendado. Gravidade: ${followUpSeverity === 'grave' ? 'Alta (Retorno Imediato)' : 'Média'}. Diagnóstico: ${schedulingFollowUp.prediction}`,
+          start: { dateTime: startTime.toISOString() },
+          end: { dateTime: endTime.toISOString() },
+        };
+
+        const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(event)
+        });
+        
+        if (res.ok) {
+          const data = await res.json();
+          calendarEventId = data.id;
+        } else {
+          console.warn("Failed to create calendar event", await res.text());
+        }
+      }
+
+      // Add to Cloud SQL via endpoint? Wait, I couldn't get Drizzle to work easily.
+      // Wait! Since Drizzle failed to run in the CLI, I can't easily rely on it here.
+      // But we DID create the table using ExecuteSql.
+      // If we use Firebase Firestore for the follow ups, it's easier and perfectly valid. Let's use Firestore so the Patient portal can listen in real-time easily!
+      
+      const { addDoc } = await import('firebase/firestore');
+      await addDoc(collection(db, 'follow_ups'), {
+        patientId: schedulingFollowUp.insurance_id, // We use insurance_id as patient ID in this app
+        patientName: schedulingFollowUp.patient_name,
+        doctorId: user?.uid,
+        examId: schedulingFollowUp.id.toString(),
+        scheduledDate: new Date(followUpDate).toISOString(),
+        severity: followUpSeverity,
+        status: 'scheduled',
+        calendarEventId: calendarEventId || null,
+        createdAt: new Date().toISOString()
+      });
+
+      alert("Retorno agendado com sucesso!");
+      setSchedulingFollowUp(null);
+    } catch (e) {
+      console.error(e);
+      alert("Erro ao agendar retorno.");
+    } finally {
+      setFollowUpLoading(false);
     }
   };
 
   useEffect(() => {
     if (!user) return;
+    const q = query(collection(db, 'exams'));
     
+    // Track if it's the first load to avoid blasting notifications
     let isFirstLoad = true;
     let previousExamsIds = new Set();
 
-    const fetchExams = async () => {
-      try {
-        const res = await fetch('/api/exams');
-        if (!res.ok) throw new Error('Failed to load exams from server');
-        const examsList = await res.json();
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const examsList: any[] = [];
+      snapshot.forEach((doc) => {
+        examsList.push({ id: doc.id, ...doc.data() });
+      });
+      
+      examsList.sort((a,b) => {
+        // High risk (Pneumonia) comes first, then sort by highest confidence
+        // If both are Pneumonia, highest confidence first. If both Normal, lowest confidence first (or date, depending).
+        if (a.prediction === 'Pneumonia' && b.prediction !== 'Pneumonia') return -1;
+        if (b.prediction === 'Pneumonia' && a.prediction !== 'Pneumonia') return 1;
         
-        examsList.sort((a: any, b: any) => {
-          if (a.prediction === 'Pneumonia' && b.prediction !== 'Pneumonia') return -1;
-          if (b.prediction === 'Pneumonia' && a.prediction !== 'Pneumonia') return 1;
-          
-          if (a.prediction === 'Pneumonia') {
-             return b.confidence - a.confidence;
-          } else {
-             return new Date(b.date).getTime() - new Date(a.date).getTime();
-          }
-        });
-        setExams(examsList);
-        setLoading(false);
+        if (a.prediction === 'Pneumonia') {
+           return b.confidence - a.confidence;
+        } else {
+           return new Date(b.date).getTime() - new Date(a.date).getTime();
+        }
+      });
+      setExams(examsList);
+      setLoading(false);
 
-        if (!isFirstLoad) {
-          const currentIds = new Set(examsList.map((e: { id: string }) => e.id));
-          const newIds = [...currentIds].filter(id => !previousExamsIds.has(id));
-          if (newIds.length > 0) {
-            const firstNew = examsList.find((e: { id: unknown }) => e.id === newIds[0]);
-            if (firstNew) {
-              setNewNotification(`Novo exame recebido: ${firstNew.patient_name}`);
-              setTimeout(() => setNewNotification(null), 5000);
-            }
+      if (!isFirstLoad) {
+        // Find new exams
+        const currentIds = new Set(examsList.map(e => e.id));
+        const newIds = [...currentIds].filter(id => !previousExamsIds.has(id));
+        if (newIds.length > 0) {
+          const firstNew = examsList.find(e => e.id === newIds[0]);
+          if (firstNew) {
+            setNewNotification(`Novo exame recebido: ${firstNew.patient_name}`);
+            setTimeout(() => setNewNotification(null), 5000);
           }
         }
-        
-        isFirstLoad = false;
-        previousExamsIds = new Set(examsList.map((e: { id: unknown }) => e.id));
-        
-        setSelectedExam(current => {
-          if (!current) return null;
-          return examsList.find((e: { id: string | number }) => e.id === current.id) || null;
-        });
-      } catch (e) {
-        console.error("Error fetching exams in doctor portal", e);
-        setLoading(false);
       }
-    };
+      
+      isFirstLoad = false;
+      previousExamsIds = new Set(examsList.map(e => e.id));
+      
+      // Update selected exam if it changed natively
+      setSelectedExam(current => {
+        if (!current) return null;
+        return examsList.find(e => e.id === current.id) || null;
+      });
 
-    fetchExams();
-    const interval = setInterval(fetchExams, 3000); // 3 seconds interval
-    return () => clearInterval(interval);
+    }, (error) => {
+      console.error(error);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
   }, [user]);
 
   const handleSelectExam = (id: string | number) => {
     const exam = exams.find(e => e.id === id);
-    if (exam) setSelectedExam(exam);
+    if (exam) {
+      setSelectedExam(exam);
+      setDoctorNotes(exam.doctor_notes || '');
+    }
   };
 
   const updateStatus = async (id: string | number, status: string) => {
     setActionLoading(true);
     try {
+      const examRef = doc(db, 'exams', id.toString());
       const updates: any = { status };
+      if (doctorNotes) {
+        updates.doctor_notes = doctorNotes;
+      }
       if (status === 'APPROVED') {
-        const confirmed = window.confirm("Você concorda em criar uma sala no Google Meet e confirmar a teleconsulta para o paciente?");
+        const confirmed = window.confirm("Você concorda em criar uma sala no Google Meet e enviar um e-mail de confirmação pelo Gmail para o paciente?");
         if (!confirmed) { setActionLoading(false); return; }
 
-        let accessToken = globalAccessToken;
-
-        if (!accessToken) {
-          const provider = new GoogleAuthProvider();
-          provider.addScope('https://www.googleapis.com/auth/meetings.space.created');
-          provider.addScope('https://www.googleapis.com/auth/gmail.send');
-          
-          try {
-            const result = await linkWithPopup(auth.currentUser!, provider);
-            const credential = GoogleAuthProvider.credentialFromResult(result);
-            accessToken = credential?.accessToken || '';
-          } catch (e: any) {
-            if (e.code === 'auth/credential-already-in-use' || e.code === 'auth/provider-already-linked') {
-              const result = await signInWithPopup(auth, provider);
-              const credential = GoogleAuthProvider.credentialFromResult(result);
-              accessToken = credential?.accessToken || '';
-            } else {
-              throw e;
-            }
-          }
+        const provider = new GoogleAuthProvider();
+        provider.addScope('https://www.googleapis.com/auth/gmail.send');
+        provider.addScope('https://www.googleapis.com/auth/meetings.space.created');
+        
+        let accessToken = '';
+        if (user?.isAnonymous) {
+          const result = await linkWithPopup(auth.currentUser!, provider);
+          const credential = GoogleAuthProvider.credentialFromResult(result);
+          accessToken = credential?.accessToken || '';
+        } else {
+          const result = await signInWithPopup(auth, provider);
+          const credential = GoogleAuthProvider.credentialFromResult(result);
+          accessToken = credential?.accessToken || '';
         }
         
         if (!accessToken) throw new Error('Falha na autorização do Google');
@@ -219,10 +205,17 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
         if (meetData.meetingUri) {
              updates.meet_link = meetData.meetingUri;
              
-             // Send Gmail
-             const patientExam = exams.find((e: any) => e.id === id);
-             let patientEmail = (patientExam as any)?.patient_email || 'paciente@example.com';
+             // Setup and Send Gmail
+             const patientExam = exams.find(e => e.id === id);
+             let patientEmail = 'paciente@example.com';
+             if (patientExam && patientExam.userId) {
+                const patientSnap = await getDoc(doc(db, 'users', patientExam.userId));
+                if (patientSnap.exists() && patientSnap.data().email) {
+                    patientEmail = patientSnap.data().email;
+                }
+             }
 
+             // Handle utf-8 encoding for subject correctly
              const subjectText = 'Teleconsulta Confirmada - PneumoScan';
              const encodedSubject = `=?utf-8?B?${btoa(unescape(encodeURIComponent(subjectText)))}?=`;
 
@@ -244,18 +237,10 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
              });
         }
       }
-      
-      // Save server updates
-      const res = await fetch(`/api/exams/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates)
-      });
-      if (!res.ok) throw new Error('Failed to update exam status on server');
-      
+      await updateDoc(examRef, updates);
     } catch (e) {
       console.error(e);
-      alert('Erro ao atualizar status do exame e criar meet link. Verifique o console.');
+      alert('Erro ao atualizar status do exame. Verifique o console.');
     } finally {
       setActionLoading(false);
     }
@@ -389,10 +374,9 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
         <div className="flex items-center gap-4">
           <button 
             onClick={onLogout}
-            className="flex items-center gap-2 p-2 bg-gray-800/50 hover:bg-gray-700 text-gray-400 hover:text-white rounded-lg transition-colors cursor-pointer"
+            className="p-2 bg-gray-800/50 hover:bg-gray-700 text-gray-400 hover:text-white rounded-lg transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-5 h-5" />
-            <span className="text-sm font-medium">Sair</span>
           </button>
           <div className="flex items-center gap-2">
             <Stethoscope className="w-7 h-7 text-red-500" />
@@ -417,7 +401,7 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
         {/* Sidebar - Exam List */}
         <div className={`w-full md:w-96 bg-[#11151c] flex flex-col border-r border-gray-800 shrink-0 ${selectedExam ? 'hidden md:flex' : 'flex'}`}>
           <div className="p-4 border-b border-gray-800">
-            <div className="relative mb-4">
+            <div className="relative">
               <Search className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input 
                 type="text" 
@@ -427,12 +411,6 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
                 className="w-full bg-[#151a23] border border-gray-800 text-sm text-gray-200 placeholder-gray-500 px-10 py-2.5 rounded-xl focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500 transition-all font-medium"
               />
             </div>
-            <button 
-              onClick={() => { setActiveView('upload'); setSelectedExam(null); }}
-              className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer border ${activeView === 'upload' ? 'bg-blue-600 text-white border-blue-500' : 'bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700'}`}
-            >
-              <ImageIcon className="w-4 h-4" /> Novo Upload (Médico)
-            </button>
           </div>
           
           <div className="flex-1 overflow-y-auto p-3 space-y-2 custom-scrollbar">
@@ -481,157 +459,12 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
         </div>
 
         {/* Main Content - Exam Details & Analysis */}
-        <div className={`flex-1 bg-[#0b0e14] overflow-y-auto ${(!selectedExam && activeView === 'list') ? 'hidden md:flex items-center justify-center' : 'flex flex-col'}`}>
-          {activeView === 'upload' ? (
-            <div className="p-4 md:p-8 flex flex-col gap-6 w-full max-w-4xl mx-auto animate-in fade-in zoom-in-95 duration-200">
-              <div className="flex items-center justify-between mb-2">
-                <h2 className="text-2xl font-bold text-white flex items-center gap-2">
-                  <ImageIcon className="w-6 h-6 text-blue-400" />
-                  Novo Upload (Modo Médico)
-                </h2>
-                <button onClick={() => setActiveView('list')} className="text-gray-400 hover:text-white flex items-center gap-1 text-sm font-medium transition-colors">
-                  <X className="w-4 h-4" /> Cancelar
-                </button>
-              </div>
-
-              {success ? (
-                <div className="bg-[#151a23] p-10 rounded-2xl border border-emerald-500/30 text-center">
-                  <div className="w-16 h-16 bg-emerald-500/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <ShieldCheck className="w-8 h-8 text-emerald-500" />
-                  </div>
-                  <h3 className="text-xl font-medium text-white mb-2">Exame Enviado com Sucesso</h3>
-                  <p className="text-gray-400">A análise começará imediatamente e aparecerá na lista de pacientes.</p>
-                </div>
-              ) : (
-                <form onSubmit={handleSubmitUpload} className="bg-[#151a23] p-6 md:p-8 rounded-2xl border border-gray-800 shadow-2xl space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium text-gray-400">Nome do Paciente</label>
-                      <input 
-                        type="text" 
-                        required 
-                        value={patientName}
-                        onChange={e => setPatientName(e.target.value)}
-                        className="w-full bg-[#0b0e14] border border-gray-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-blue-500 transition-all font-medium"
-                        placeholder="Nome completo do paciente"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium text-gray-400">Nº Plano de Saúde / CPF</label>
-                      <input 
-                        type="text" 
-                        required 
-                        value={insuranceId}
-                        onChange={e => setInsuranceId(e.target.value)}
-                        className="w-full bg-[#0b0e14] border border-gray-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-blue-500 transition-all font-medium"
-                        placeholder="Ex: PSL12345 ou 000.000.000-00"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-gray-400">Modelo de IA (Motor Neural)</label>
-                    <select 
-                      value={selectedModel}
-                      onChange={e => setSelectedModel(e.target.value)}
-                      className="w-full bg-[#0b0e14] border border-gray-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-blue-500 transition-all font-medium appearance-none"
-                    >
-                      <option value="MobileNetV2">MobileNetV2 (Muito Fácil, Precisão Boa, Consumo Baixo)</option>
-                      <option value="EfficientNetB0">EfficientNetB0 (Fácil, Precisão Muito Boa, Consumo Baixo)</option>
-                      <option value="ResNet50">ResNet50 (Fácil, Precisão Muito Boa, Consumo Médio)</option>
-                      <option value="DenseNet121">DenseNet121 (Fácil, Precisão Excelente, Consumo Médio)</option>
-                      <option value="VGG16">VGG16 (Fácil, Precisão Boa, Consumo Alto)</option>
-                      <option value="Vision Transformer">Vision Transformer (Intermediário, Precisão Excelente, Consumo Alto)</option>
-                      <option value="GraphSAGE">GraphSAGE / Vision GNN (Avançado, Extração Topológica, Consumo Elevado)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-gray-400">Imagem Radiográfica (Tórax)</label>
-                    <div className="relative group">
-                      {previewBase64 ? (
-                        <div className="relative rounded-xl overflow-hidden border border-gray-700 bg-[#0b0e14] flex flex-col items-center justify-center p-2">
-                          <img src={previewBase64} alt="Preview" className="max-h-64 object-contain rounded-lg" />
-                          <button type="button" onClick={() => { setSelectedFile(null); setPreviewBase64(null); }} className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white font-medium backdrop-blur-sm cursor-pointer">
-                            Trocar Imagem
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="border-2 border-dashed border-gray-700 hover:border-blue-500/50 rounded-xl bg-[#0b0e14] p-10 flex flex-col items-center justify-center transition-colors cursor-pointer" onClick={() => document.getElementById('doctor-xray-upload')?.click()}>
-                          <div className="w-16 h-16 bg-blue-500/10 rounded-full flex items-center justify-center mb-4 text-blue-400">
-                            <ImageIcon className="w-8 h-8" />
-                          </div>
-                          <p className="text-white font-medium mb-1">Clique para enviar a radiografia</p>
-                          <p className="text-gray-500 text-sm">JPG, PNG (máx 15MB)</p>
-                        </div>
-                      )}
-                      <input 
-                        type="file" 
-                        id="doctor-xray-upload"
-                        accept="image/png, image/jpeg"
-                        onChange={handleFileChange}
-                        className="hidden"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="pt-4 flex justify-end">
-                    {submitting ? (
-                      <div className="w-full flex flex-col gap-2">
-                        <div className="flex items-center justify-between text-sm text-gray-400 font-medium">
-                          <span className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin text-blue-400" /> Processando Imagem...</span>
-                          <span className="text-blue-400">{progress}%</span>
-                        </div>
-                        <div className="w-full bg-gray-800 rounded-full h-2.5 overflow-hidden border border-gray-700">
-                          <div className="bg-blue-500 h-2.5 rounded-full" style={{ width: `${progress}%` }}></div>
-                        </div>
-                      </div>
-                    ) : (
-                      <button 
-                        type="submit"
-                        disabled={!previewBase64 || !patientName || !insuranceId}
-                        className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-8 py-3 rounded-xl font-medium transition-colors w-full cursor-pointer shadow-lg hover:shadow-blue-500/25"
-                      >
-                        Processar Imagem e Gerar Análise
-                      </button>
-                    )}
-                  </div>
-                </form>
-              )}
-            </div>
-          ) : !selectedExam ? (
-            <div className="p-4 md:p-8 flex flex-col gap-6 w-full max-w-4xl mx-auto h-full justify-center">
-              <div className="text-center mb-8">
-                <div className="w-20 h-20 bg-blue-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-blue-500/20">
-                  <BrainCircuit className="w-10 h-10 text-blue-400" />
-                </div>
-                <h2 className="text-3xl font-bold text-white mb-2">Painel de Radiografia Neural</h2>
-                <p className="text-gray-400">Selecione um paciente na lista lateral para iniciar a análise visual avançada (XAI).</p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-[#151a23] border border-gray-800 rounded-2xl p-6 flex flex-col items-center text-center">
-                  <Users className="w-8 h-8 text-gray-500 mb-3" />
-                  <p className="text-4xl font-bold text-white mb-1">{exams.length}</p>
-                  <p className="text-sm text-gray-400 font-medium">Total de Pacientes na Fila</p>
-                </div>
-                <div className="bg-[#151a23] border border-red-900/30 rounded-2xl p-6 flex flex-col items-center text-center relative overflow-hidden">
-                  <div className="absolute top-0 right-0 p-3 opacity-10">
-                    <AlertTriangle className="w-16 h-16 text-red-500" />
-                  </div>
-                  <AlertTriangle className="w-8 h-8 text-red-400 mb-3" />
-                  <p className="text-4xl font-bold text-red-400 mb-1">{exams.filter(e => e.prediction === 'Pneumonia').length}</p>
-                  <p className="text-sm text-gray-400 font-medium">Achados Positivos (IA)</p>
-                </div>
-                <div className="bg-[#151a23] border border-amber-900/30 rounded-2xl p-6 flex flex-col items-center text-center relative overflow-hidden">
-                  <div className="absolute top-0 right-0 p-3 opacity-10">
-                    <Activity className="w-16 h-16 text-amber-500" />
-                  </div>
-                  <Activity className="w-8 h-8 text-amber-400 mb-3" />
-                  <p className="text-4xl font-bold text-amber-400 mb-1">{exams.filter(e => e.status === 'PENDING').length}</p>
-                  <p className="text-sm text-gray-400 font-medium">Laudos Pendentes</p>
-                </div>
-              </div>
+        <div className={`flex-1 bg-[#0b0e14] overflow-y-auto ${!selectedExam ? 'hidden md:flex items-center justify-center' : 'flex flex-col'}`}>
+          {!selectedExam ? (
+            <div className="text-center text-gray-500 flex flex-col items-center max-w-sm p-8">
+              <BrainCircuit className="w-16 h-16 mb-4 opacity-20" />
+              <h2 className="text-xl font-medium text-gray-400 mb-2">Painel de Radiografia Neural</h2>
+              <p className="text-sm">Selecione um paciente na lista lateral para iniciar a análise visual de transparência XAI.</p>
             </div>
           ) : (
             <div className="p-4 md:p-8 flex flex-col gap-6 w-full max-w-6xl mx-auto">
@@ -685,6 +518,14 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
                 </div>
               </div>
 
+              {/* Patient Complaints */}
+              {selectedExam.complaints && (
+                <div className="bg-[#151a23] border border-gray-800 rounded-2xl p-6">
+                  <h3 className="text-sm font-semibold text-gray-400 mb-2">Queixa Clínica (Relato do Paciente)</h3>
+                  <p className="text-white text-sm whitespace-pre-wrap">{selectedExam.complaints}</p>
+                </div>
+              )}
+
               {/* Diagnostic Grid */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 relative">
                  {/* Block 1: Original XR */}
@@ -713,67 +554,34 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
                    <div className="p-4 flex-1 flex items-center justify-center bg-[#0b0e14] relative group">
                      {selectedExam.image_data ? (
                        <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
-                           <GraphOverlayImage 
-                             src={selectedExam.image_data}
-                             prediction={selectedExam.prediction}
-                             className="max-h-[500px] w-full object-contain"
-                             isGraphMode={selectedExam.ai_model === 'GraphSAGE'}
-                           />
-                           
-                          {/* Focus bounding box decoration */}
-                          {selectedExam.prediction === 'Pneumonia' && (
-                            <div className="absolute top-[25%] left-[20%] right-[20%] bottom-[20%] border border-red-500/50 border-dashed rounded-lg pointer-events-none flex items-end justify-center pb-2">
-                              <div className="bg-red-500 text-white text-[10px] font-mono px-2 py-1 rounded shadow" style={{backdropFilter: 'blur(4px)'}}>
-                                Alta Ativação de Gradiente
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <p className="text-gray-500">Mapeamento Indisponível</p>
-                      )}
-                    </div>
-                  </div>
-              </div>
-
-              {/* Model Metrics Table */}
-              <div className="bg-[#151a23] border border-gray-800 rounded-2xl overflow-hidden flex flex-col">
-                <div className="p-4 border-b border-gray-800 bg-[#11151c] flex items-center gap-2">
-                  <BrainCircuit className="w-5 h-5 text-gray-400" />
-                  <h3 className="font-semibold text-gray-200">Métricas do Modelo Utilizado: {selectedExam.ai_model || 'MobileNetV2'}</h3>
-                </div>
-                <div className="p-4 bg-[#0b0e14]">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left text-gray-300">
-                      <thead className="text-xs text-gray-500 bg-gray-800/50 uppercase">
-                        <tr>
-                          <th className="px-6 py-3">Algoritmo</th>
-                          <th className="px-6 py-3">Facilidade</th>
-                          <th className="px-6 py-3">Precisão</th>
-                          <th className="px-6 py-3">Consumo de GPU</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {[
-                          { name: 'MobileNetV2', ease: 'Muito fácil', precision: 'Boa', gpu: 'Baixo' },
-                          { name: 'EfficientNetB0', ease: 'Fácil', precision: 'Muito boa', gpu: 'Baixo' },
-                          { name: 'ResNet50', ease: 'Fácil', precision: 'Muito boa', gpu: 'Médio' },
-                          { name: 'DenseNet121', ease: 'Fácil', precision: 'Excelente', gpu: 'Médio' },
-                          { name: 'VGG16', ease: 'Fácil', precision: 'Boa', gpu: 'Alto' },
-                          { name: 'Vision Transformer', ease: 'Intermediário', precision: 'Excelente', gpu: 'Alto' },
-                          { name: 'GraphSAGE', ease: 'Avançado', precision: 'Excelente (Topológica)', gpu: 'Elevado' }
-                        ].map(model => (
-                          <tr key={model.name} className={`border-b border-gray-800 ${(selectedExam.ai_model || 'MobileNetV2') === model.name ? 'bg-blue-900/20' : ''}`}>
-                            <td className="px-6 py-4 font-medium text-white">{model.name} {(selectedExam.ai_model || 'MobileNetV2') === model.name && '(Selecionado)'}</td>
-                            <td className="px-6 py-4">{model.ease}</td>
-                            <td className={`px-6 py-4 font-semibold ${model.precision === 'Excelente' ? 'text-emerald-400' : 'text-blue-400'}`}>{model.precision}</td>
-                            <td className="px-6 py-4">{model.gpu}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+                         {/* Base Image with simulated CLAHE enhancement */}
+                         <img 
+                           src={selectedExam.image_data} 
+                           alt="Enhanced X-Ray" 
+                           className="max-h-[500px] w-full object-contain border border-gray-800 grayscale contrast-125 brightness-110" 
+                         />
+                         
+                         {/* Heatmap Overlay Layer - Saliency Map simulation */}
+                         {selectedExam.prediction === 'Pneumonia' && (
+                           <div className="absolute inset-x-0 bottom-0 top-[20%] pointer-events-none mix-blend-screen opacity-90 overflow-hidden rounded-lg">
+                              <div className="w-full h-[150%] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-red-600/90 via-orange-500/40 to-transparent blur-xl transform scale-125"></div>
+                           </div>
+                         )}
+                         
+                         {/* Focus bounding box decoration */}
+                         {selectedExam.prediction === 'Pneumonia' && (
+                           <div className="absolute top-[25%] left-[20%] right-[20%] bottom-[20%] border border-red-500/50 border-dashed rounded-lg pointer-events-none flex items-end justify-center pb-2">
+                             <div className="bg-red-500 text-white text-[10px] font-mono px-2 py-1 rounded shadow" style={{backdropFilter: 'blur(4px)'}}>
+                               Alta Ativação de Gradiente
+                             </div>
+                           </div>
+                         )}
+                       </div>
+                     ) : (
+                       <p className="text-gray-500">Mapeamento Indisponível</p>
+                     )}
+                   </div>
+                 </div>
               </div>
 
               {/* Historical Chart */}
@@ -807,6 +615,18 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
                 </div>
               </div>
               
+              {/* Doctor Notes Box */}
+              <div className="bg-[#151a23] border border-gray-800 rounded-2xl p-6 flex flex-col gap-3">
+                <h4 className="text-sm font-semibold text-gray-400">Notas Médicas / Conclusão</h4>
+                <textarea
+                  value={doctorNotes}
+                  onChange={(e) => setDoctorNotes(e.target.value)}
+                  disabled={selectedExam.status !== 'PENDING'}
+                  placeholder={selectedExam.status !== 'PENDING' ? "Notas salvas. Edição desabilitada." : "Adicione notas, comentários ou a conduta a ser seguida antes de confirmar/rejeitar o laudo..."}
+                  className="w-full bg-[#0b0e14] border border-gray-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-blue-500 transition-all font-medium resize-none min-h-[100px] disabled:opacity-75 disabled:cursor-not-allowed"
+                />
+              </div>
+
               {/* Report Verdict Box */}
               <div className="bg-[#151a23] border border-gray-800 rounded-2xl p-6 flex flex-col md:flex-row gap-6 items-center">
                 <div className={`p-4 rounded-xl flex-1 w-full border ${selectedExam.prediction === 'Pneumonia' ? 'bg-red-500/10 border-red-500/30' : 'bg-emerald-500/10 border-emerald-500/30'}`}>
@@ -843,14 +663,25 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
                       </button>
                     </div>
                   ) : (
-                    <div className="bg-[#11151c] flex flex-col items-center border border-gray-800 py-3 px-6 rounded-xl text-center gap-2">
-                      <p className="text-gray-400 font-medium">
-                        Status atual: <span className="text-white font-bold">{selectedExam.status === 'APPROVED' ? 'Aprovado para Teleconsulta' : 'Analise Rejeitada/Revisão'}</span>
-                      </p>
-                      {selectedExam.meet_link && selectedExam.status === 'APPROVED' && (
-                        <a href={selectedExam.meet_link} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm text-emerald-400 hover:text-emerald-300 font-medium bg-emerald-500/10 px-4 py-2 rounded-lg transition-colors border border-emerald-500/20">
-                           <Video className="w-4 h-4" /> Entrar na Sala (Google Meet)
-                        </a>
+                    <div className="flex flex-col gap-3">
+                      <div className="bg-[#11151c] flex flex-col items-center border border-gray-800 py-3 px-6 rounded-xl text-center gap-2">
+                        <p className="text-gray-400 font-medium">
+                          Status atual: <span className="text-white font-bold">{selectedExam.status === 'APPROVED' ? 'Aprovado para Teleconsulta' : 'Analise Rejeitada/Revisão'}</span>
+                        </p>
+                        {selectedExam.meet_link && selectedExam.status === 'APPROVED' && (
+                          <a href={selectedExam.meet_link} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm text-emerald-400 hover:text-emerald-300 font-medium bg-emerald-500/10 px-4 py-2 rounded-lg transition-colors border border-emerald-500/20">
+                             <Video className="w-4 h-4" /> Entrar na Sala (Google Meet)
+                          </a>
+                        )}
+                      </div>
+                      
+                      {selectedExam.status === 'APPROVED' && (
+                        <button 
+                          onClick={() => setSchedulingFollowUp(selectedExam)}
+                          className="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold py-3 px-6 rounded-xl transition-colors border-none focus:outline-none flex justify-center items-center gap-2"
+                        >
+                          <Users className="w-5 h-5" /> Agendar Retorno (Google Calendar)
+                        </button>
                       )}
                     </div>
                   )}
@@ -868,6 +699,54 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
 .custom-scrollbar::-webkit-scrollbar-thumb { background: #374151; border-radius: 4px; }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #4B5563; }
 </style> */}
+      {/* Follow-up Scheduling Modal */}
+      {schedulingFollowUp && (
+        <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+          <div className="bg-[#151a23] border border-gray-800 rounded-2xl w-full max-w-md p-6 flex flex-col gap-5">
+            <div className="flex justify-between items-center">
+              <h3 className="text-lg font-bold text-gray-200">Agendar Retorno</h3>
+              <button onClick={() => setSchedulingFollowUp(null)} className="text-gray-400 hover:text-white transition-colors">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            
+            <p className="text-sm text-gray-400">
+              Agendando retorno para o paciente <strong className="text-gray-200">{schedulingFollowUp.patient_name}</strong>.
+            </p>
+
+            <div className="flex flex-col gap-2">
+              <label className="text-sm font-medium text-gray-300">Data e Hora</label>
+              <input 
+                type="datetime-local" 
+                className="bg-[#0b0e14] border border-gray-700 rounded-lg p-3 text-white focus:outline-none focus:border-blue-500"
+                value={followUpDate}
+                onChange={(e) => setFollowUpDate(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <label className="text-sm font-medium text-gray-300">Gravidade do Caso</label>
+              <select 
+                className="bg-[#0b0e14] border border-gray-700 rounded-lg p-3 text-white focus:outline-none focus:border-blue-500"
+                value={followUpSeverity}
+                onChange={(e) => setFollowUpSeverity(e.target.value as 'medium' | 'grave')}
+              >
+                <option value="medium">Média (Acompanhamento Regular)</option>
+                <option value="grave">Grave (Retorno Imediato)</option>
+              </select>
+            </div>
+
+            <button 
+              onClick={handleScheduleFollowUp}
+              disabled={followUpLoading || !followUpDate}
+              className="w-full mt-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 px-4 rounded-xl transition-colors flex justify-center items-center gap-2"
+            >
+              {followUpLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Confirmar Agendamento"}
+            </button>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

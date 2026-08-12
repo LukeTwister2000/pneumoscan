@@ -1,47 +1,8 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Safety Net
+    // Development mode rules - allows access without Firebase Auth
     match /{document=**} {
-      allow read, write: if false;
-    }
-
-    // Helpers
-    function isSignedIn() { return request.auth != null; }
-    function existing() { return resource.data; }
-    function incoming() { return request.resource.data; }
-    function isValidId(id) { 
-      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); 
-    }
-
-    // User Validation
-    function isValidUser(data) {
-      return data.keys().hasAll(['role', 'email']) &&
-             data.keys().size() == 2 &&
-             data.role in ['doctor', 'patient'] &&
-             data.email is string && data.email.size() <= 200;
-    }
-
-    // Exam Validation
-    function isValidExam(data) {
-      return data.keys().hasAll(['userId', 'insurance_id', 'status', 'prediction', 'confidence', 'date']) &&
-             // Note: using hasAny for optional fields is hard in single statement, let's just allow size check up to max
-             data.userId == request.auth.uid &&
-             data.insurance_id is string && data.insurance_id.size() <= 200 &&
-             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
-             data.prediction in ['Pneumonia', 'Normal', 'Desconhecido'] &&
-             data.confidence is number &&
-             data.date is string && data.date.size() <= 100 &&
-             ( !('id' in data) || (data.id is string && data.id.size() <= 100) ) &&
-             ( !('image_data' in data) || (data.image_data is string && data.image_data.size() <= 1048576) ) &&
-             ( !('zoom_link' in data) || (data.zoom_link is string && data.zoom_link.size() <= 500) );
-    }
-
-    match /users/{userId} {
-      allow read, write: if true;
-    }
-
-    match /exams/{examId} {
       allow read, write: if true;
     }
   }

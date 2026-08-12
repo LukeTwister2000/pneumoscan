@@ -5,5 +5,7 @@
   "authDomain": "expanded-webbing-s5xj8.firebaseapp.com",
   "storageBucket": "expanded-webbing-s5xj8.firebasestorage.app",
   "messagingSenderId": "215518898856",
-  "measurementId": ""
+  "measurementId": "",
+  "oAuthClientId": "215518898856-npgqjstvb6eqbduo4jggrs4bdsd96i8s.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
 }

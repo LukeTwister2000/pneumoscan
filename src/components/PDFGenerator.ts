@@ -20,6 +20,16 @@ export const generatePDFReport = async (exam: Exam): Promise<void> => {
     if (exam.image_data) {
       try {
         doc.addImage(exam.image_data, 'JPEG', 65, 50, 80, 80, undefined, 'FAST');
+        
+        if (exam.prediction === 'Pneumonia') {
+          doc.setDrawColor(220, 50, 50);
+          doc.setLineWidth(1);
+          // Simulate bounding box on the image
+          doc.rect(80, 70, 50, 50);
+          doc.setFontSize(8);
+          doc.setTextColor(220, 50, 50);
+          doc.text("Alta Ativação de Gradiente (XAI)", 80, 68);
+        }
       } catch (e) {
         doc.setFontSize(9);
         doc.text("[Erro ao processar imagem para o PDF]", 65, 90);
@@ -48,7 +58,22 @@ export const generatePDFReport = async (exam: Exam): Promise<void> => {
     doc.setFontSize(11);
     doc.setFont("helvetica", "normal");
     doc.text(`ID do Paciente / Exame: #${exam.id.substring(0, 8)}`, 20, 185);
-    doc.text(`Identificação (Plano): ${exam.insurance_id}`, 20, 192);
+    doc.text(`Nome do Paciente: ${exam.patient_name}`, 20, 192);
+    doc.text(`Identificação (Plano/CPF): ${exam.insurance_id}`, 20, 199);
+    
+    if (exam.complaints) {
+      doc.setFont("helvetica", "bold");
+      doc.text("Queixa Clínica (Sintomas):", 20, 210);
+      doc.setFont("helvetica", "normal");
+      doc.text(exam.complaints, 20, 217, { maxWidth: 170 });
+    }
+
+    if (exam.doctor_notes) {
+      doc.setFont("helvetica", "bold");
+      doc.text("Notas Médicas / Conclusão:", 20, 235);
+      doc.setFont("helvetica", "normal");
+      doc.text(exam.doctor_notes, 20, 242, { maxWidth: 170 });
+    }
 
     doc.setFontSize(10);
     doc.setTextColor(120, 120, 120);
@@ -82,6 +107,16 @@ export const getPDFBlobUrl = (exam: Exam): string | null => {
     if (exam.image_data) {
       try {
         doc.addImage(exam.image_data, 'JPEG', 65, 50, 80, 80, undefined, 'FAST');
+        
+        if (exam.prediction === 'Pneumonia') {
+          doc.setDrawColor(220, 50, 50);
+          doc.setLineWidth(1);
+          // Simulate bounding box on the image
+          doc.rect(80, 70, 50, 50);
+          doc.setFontSize(8);
+          doc.setTextColor(220, 50, 50);
+          doc.text("Alta Ativação de Gradiente (XAI)", 80, 68);
+        }
       } catch (e) {
         doc.setFontSize(9);
         doc.text("[Erro ao processar imagem para o PDF]", 65, 90);
@@ -110,7 +145,22 @@ export const getPDFBlobUrl = (exam: Exam): string | null => {
     doc.setFontSize(11);
     doc.setFont("helvetica", "normal");
     doc.text(`ID do Paciente / Exame: #${exam.id.substring(0, 8)}`, 20, 185);
-    doc.text(`Identificação (Plano): ${exam.insurance_id}`, 20, 192);
+    doc.text(`Nome do Paciente: ${exam.patient_name}`, 20, 192);
+    doc.text(`Identificação (Plano/CPF): ${exam.insurance_id}`, 20, 199);
+    
+    if (exam.complaints) {
+      doc.setFont("helvetica", "bold");
+      doc.text("Queixa Clínica (Sintomas):", 20, 210);
+      doc.setFont("helvetica", "normal");
+      doc.text(exam.complaints, 20, 217, { maxWidth: 170 });
+    }
+
+    if (exam.doctor_notes) {
+      doc.setFont("helvetica", "bold");
+      doc.text("Notas Médicas / Conclusão:", 20, 235);
+      doc.setFont("helvetica", "normal");
+      doc.text(exam.doctor_notes, 20, 242, { maxWidth: 170 });
+    }
 
     doc.setFontSize(10);
     doc.setTextColor(120, 120, 120);
