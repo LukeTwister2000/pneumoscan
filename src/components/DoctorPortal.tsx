@@ -1,13 +1,43 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ArrowLeft, Stethoscope, Activity, Search, AlertTriangle, CheckCircle2, ShieldCheck, Download, Users, BrainCircuit, Loader2, Image as ImageIcon, BellRing, FileJson, TrendingUp, KeyRound, Lock, Video, Eye, X } from 'lucide-react';
+import { 
+  ArrowLeft, 
+  Stethoscope, 
+  Activity, 
+  Search, 
+  AlertTriangle, 
+  CheckCircle2, 
+  ShieldCheck, 
+  Download, 
+  Users, 
+  BrainCircuit, 
+  Loader2, 
+  Image as ImageIcon, 
+  BellRing, 
+  FileJson, 
+  TrendingUp, 
+  KeyRound, 
+  Lock, 
+  Video, 
+  Eye, 
+  X,
+  HardDrive,
+  ClipboardList,
+  ShieldAlert,
+  Fingerprint,
+  Sparkles
+} from 'lucide-react';
 import { db, auth } from '../firebase';
-import { collection, query, onSnapshot, doc, updateDoc, getDoc } from 'firebase/firestore';
+import { collection, query, onSnapshot, doc, updateDoc, getDoc, addDoc } from 'firebase/firestore';
 import { GoogleAuthProvider, linkWithPopup, signInWithPopup } from 'firebase/auth';
 import { Exam } from '../types';
 import { generatePDFReport, getPDFBlobUrl } from './PDFGenerator';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Document, Page, pdfjs } from 'react-pdf';
 import { useAuth } from '../AuthContext';
+import { RecentActivityModal } from './RecentActivityModal';
+import { GoogleDriveModal } from './GoogleDriveModal';
+import { GoogleFormsModal } from './GoogleFormsModal';
+import { registerWebAuthnBiometrics } from '../services/webauthn';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 
@@ -30,10 +60,32 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [doctorNotes, setDoctorNotes] = useState('');
 
+  // Modals for Google Workspace & Security Audit
+  const [activityModalOpen, setActivityModalOpen] = useState(false);
+  const [driveModalOpen, setDriveModalOpen] = useState(false);
+  const [formsModalOpen, setFormsModalOpen] = useState(false);
+  const [biometricRegistering, setBiometricRegistering] = useState(false);
+
   const [schedulingFollowUp, setSchedulingFollowUp] = useState<Exam | null>(null);
   const [followUpDate, setFollowUpDate] = useState('');
   const [followUpSeverity, setFollowUpSeverity] = useState<'medium' | 'grave'>('grave');
   const [followUpLoading, setFollowUpLoading] = useState(false);
+
+  const handleRegisterBiometrics = async () => {
+    setBiometricRegistering(true);
+    try {
+      const doctorCrm = user?.displayName || user?.email || 'CRM 12345/SP';
+      const res = await registerWebAuthnBiometrics(doctorCrm, `Dr(a). ${doctorCrm}`);
+      if (res.success) {
+        setNewNotification('Biometria WebAuthn (Touch ID / Face ID) registrada com sucesso neste dispositivo!');
+        setTimeout(() => setNewNotification(null), 5000);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setBiometricRegistering(false);
+    }
+  };
 
   const handleScheduleFollowUp = async () => {
     if (!schedulingFollowUp || !followUpDate) return;
@@ -144,10 +196,16 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
       isFirstLoad = false;
       previousExamsIds = new Set(examsList.map(e => e.id));
       
-      // Update selected exam if it changed natively
+      // Update selected exam if it changed natively or initialize first exam
       setSelectedExam(current => {
-        if (!current) return null;
-        return examsList.find(e => e.id === current.id) || null;
+        if (!current) {
+          if (examsList.length > 0) {
+            setDoctorNotes(examsList[0].doctor_notes || '');
+            return examsList[0];
+          }
+          return null;
+        }
+        return examsList.find(e => e.id === current.id) || examsList[0] || null;
       });
 
     }, (error) => {
@@ -157,6 +215,46 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
 
     return () => unsubscribe();
   }, [user]);
+
+  const [seedingDemo, setSeedingDemo] = useState(false);
+
+  const handleSeedDemoCases = async () => {
+    setSeedingDemo(true);
+    const demoCases = [
+      {
+        patient_name: 'Maria Silva',
+        insurance_id: 'PSL-84920',
+        complaints: 'Febre alta (38.8°C), tosse produtiva e dor ventilatório-dependente em hemitórax direito.',
+        image_data: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600' viewBox='0 0 600 600'><rect width='600' height='600' fill='%2305080e'/><ellipse cx='300' cy='320' rx='210' ry='240' fill='%23111827'/><path d='M295 120 L295 480 M305 120 L305 480' stroke='%23374151' stroke-width='14'/><ellipse cx='210' cy='310' rx='75' ry='150' fill='%23030712' stroke='%234b5563' stroke-width='6'/><ellipse cx='390' cy='310' rx='75' ry='150' fill='%23030712' stroke='%234b5563' stroke-width='6'/><circle cx='210' cy='350' r='45' fill='%23991b1b' opacity='0.7' filter='blur(10px)'/><path d='M230 180 Q300 240 370 180 M210 230 Q300 300 390 230 M190 280 Q300 360 410 280 M180 340 Q300 420 420 340' stroke='%23374151' stroke-width='5' fill='none'/><text x='300' y='550' fill='%239ca3af' font-family='sans-serif' font-size='16' text-anchor='middle'>PNEUMOSCAN AI - RADIOGRAFIA TORÁCICA DIGITAL (PA)</text></svg>",
+        prediction: 'Pneumonia',
+        confidence: 0.987,
+        status: 'PENDING',
+        userId: user?.uid,
+        date: new Date().toISOString()
+      },
+      {
+        patient_name: 'Carlos Eduardo Santos',
+        insurance_id: 'PNEUMO-3312',
+        complaints: 'Check-up admissional de rotina, assintomático, sem achados auscultatórios.',
+        image_data: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600' viewBox='0 0 600 600'><rect width='600' height='600' fill='%2305080e'/><ellipse cx='300' cy='320' rx='210' ry='240' fill='%23111827'/><path d='M295 120 L295 480 M305 120 L305 480' stroke='%23374151' stroke-width='14'/><ellipse cx='210' cy='310' rx='75' ry='150' fill='%23030712' stroke='%234b5563' stroke-width='6'/><ellipse cx='390' cy='310' rx='75' ry='150' fill='%23030712' stroke='%234b5563' stroke-width='6'/><path d='M230 180 Q300 240 370 180 M210 230 Q300 300 390 230 M190 280 Q300 360 410 280 M180 340 Q300 420 420 340' stroke='%23374151' stroke-width='5' fill='none'/><text x='300' y='550' fill='%239ca3af' font-family='sans-serif' font-size='16' text-anchor='middle'>PNEUMOSCAN AI - RADIOGRAFIA TORÁCICA DIGITAL (PA)</text></svg>",
+        prediction: 'Normal',
+        confidence: 0.964,
+        status: 'PENDING',
+        userId: user?.uid,
+        date: new Date(Date.now() - 3600000).toISOString()
+      }
+    ];
+
+    try {
+      for (const c of demoCases) {
+        await addDoc(collection(db, 'exams'), c);
+      }
+    } catch (e) {
+      console.error('Error seeding demo cases:', e);
+    } finally {
+      setSeedingDemo(false);
+    }
+  };
 
   const handleSelectExam = (id: string | number) => {
     const exam = exams.find(e => e.id === id);
@@ -209,9 +307,14 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
              const patientExam = exams.find(e => e.id === id);
              let patientEmail = 'paciente@example.com';
              if (patientExam && patientExam.userId) {
-                const patientSnap = await getDoc(doc(db, 'users', patientExam.userId));
-                if (patientSnap.exists() && patientSnap.data().email) {
+                try {
+                  const safeUserId = patientExam.userId.trim().replace(/[\/\s\\]+/g, '_').replace(/[^a-zA-Z0-9_\-\.]/g, '');
+                  const patientSnap = await getDoc(doc(db, 'users', safeUserId));
+                  if (patientSnap.exists() && patientSnap.data().email) {
                     patientEmail = patientSnap.data().email;
+                  }
+                } catch (e) {
+                  console.warn('Could not retrieve patient email document:', e);
                 }
              }
 
@@ -370,7 +473,7 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
         </div>
       )}
 
-      <header className="bg-[#151a23] border-b border-gray-800 p-4 flex items-center justify-between shrink-0 z-10">
+      <header className="bg-[#151a23] border-b border-gray-800 p-4 flex items-center justify-between shrink-0 z-10 flex-wrap gap-3">
         <div className="flex items-center gap-4">
           <button 
             onClick={onLogout}
@@ -386,12 +489,49 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
           </div>
         </div>
         
-        <div className="flex items-center gap-4">
-          <div className="hidden md:flex items-center gap-2 text-xs text-emerald-400 bg-emerald-400/10 px-3 py-1.5 rounded-full font-medium">
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <button
+            onClick={() => setActivityModalOpen(true)}
+            title="Registro de Atividade e Auditoria de Segurança"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white rounded-lg border border-gray-700 text-xs font-medium transition-colors cursor-pointer"
+          >
+            <ShieldAlert className="w-3.5 h-3.5 text-blue-400" />
+            <span className="hidden md:inline">Auditoria de Segurança</span>
+          </button>
+
+          <button
+            onClick={() => setDriveModalOpen(true)}
+            title="Google Drive • Prontuários e Laudos"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 rounded-lg border border-amber-500/30 text-xs font-medium transition-colors cursor-pointer"
+          >
+            <HardDrive className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Google Drive</span>
+          </button>
+
+          <button
+            onClick={() => setFormsModalOpen(true)}
+            title="Google Forms • Triagem de Sintomas"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 rounded-lg border border-purple-500/30 text-xs font-medium transition-colors cursor-pointer"
+          >
+            <ClipboardList className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Google Forms</span>
+          </button>
+
+          <button
+            onClick={handleRegisterBiometrics}
+            disabled={biometricRegistering}
+            title="Cadastrar Biometria (Touch ID / Face ID WebAuthn)"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 rounded-lg border border-emerald-500/30 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <Fingerprint className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Cadastrar Biometria</span>
+          </button>
+
+          <div className="hidden xl:flex items-center gap-2 text-xs text-emerald-400 bg-emerald-400/10 px-3 py-1.5 rounded-full font-medium">
             <div className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></div>
             Motor CNN Ativo
           </div>
-          <div className="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 flex items-center justify-center font-bold text-white uppercase overflow-hidden">
+          <div className="w-9 h-9 rounded-full bg-gray-800 border border-gray-700 flex items-center justify-center font-bold text-white uppercase overflow-hidden">
             <img src="https://ui-avatars.com/api/?name=Doctor+User&background=0D8ABC&color=fff" alt="Dr Profile" className="w-full h-full object-cover" />
           </div>
         </div>
@@ -419,9 +559,18 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
                 <Loader2 className="w-6 h-6 animate-spin" />
               </div>
             ) : filteredExams.length === 0 ? (
-              <div className="text-center p-8 text-gray-500 flex flex-col items-center">
-                <Users className="w-8 h-8 mb-3 opacity-50" />
-                <p>Nenhum paciente na fila de triagem.</p>
+              <div className="text-center p-6 text-gray-400 flex flex-col items-center">
+                <Users className="w-8 h-8 mb-3 opacity-50 text-gray-500" />
+                <p className="text-sm font-medium mb-1 text-gray-300">Nenhum paciente na fila de triagem.</p>
+                <p className="text-xs text-gray-500 mb-4 max-w-[240px]">Carregue casos clínicos para demonstrar a triagem e análise neural.</p>
+                <button
+                  onClick={handleSeedDemoCases}
+                  disabled={seedingDemo}
+                  className="px-3.5 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer shadow-lg shadow-red-900/20 disabled:opacity-50"
+                >
+                  {seedingDemo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BrainCircuit className="w-3.5 h-3.5" />}
+                  Carregar Casos Clínicos Demo
+                </button>
               </div>
             ) : (
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -497,6 +646,18 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
                 </div>
                 
                 <div className="flex flex-wrap gap-2 md:gap-3">
+                  <button 
+                    onClick={() => setDriveModalOpen(true)}
+                    className="flex items-center gap-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 md:px-3.5 py-2 md:py-2 rounded-xl text-xs md:text-sm font-medium transition-colors cursor-pointer"
+                  >
+                    <HardDrive className="w-4 h-4" /> Salvar no Drive
+                  </button>
+                  <button 
+                    onClick={() => setFormsModalOpen(true)}
+                    className="flex items-center gap-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/40 px-3 md:px-3.5 py-2 md:py-2 rounded-xl text-xs md:text-sm font-medium transition-colors cursor-pointer"
+                  >
+                    <ClipboardList className="w-4 h-4" /> Anamnese Forms
+                  </button>
                   <button 
                     onClick={handlePreviewPDF}
                     className="flex items-center gap-2 bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 border border-blue-500/50 px-3 md:px-4 py-2 md:py-2.5 rounded-xl text-xs md:text-sm font-medium transition-colors cursor-pointer"
@@ -746,6 +907,27 @@ export default function DoctorPortal({ onLogout }: DoctorPortalProps) {
           </div>
         </div>
       )}
+
+      {/* Security Audit Modal */}
+      <RecentActivityModal
+        isOpen={activityModalOpen}
+        onClose={() => setActivityModalOpen(false)}
+        doctorCrm={user?.displayName || (user?.email?.includes('@doctor.local') ? 'CRM ' + user.email.split('@')[0].toUpperCase() : 'CRM 12345/SP')}
+      />
+
+      {/* Google Drive Modal */}
+      <GoogleDriveModal
+        isOpen={driveModalOpen}
+        onClose={() => setDriveModalOpen(false)}
+        currentExamToBackup={selectedExam}
+      />
+
+      {/* Google Forms Modal */}
+      <GoogleFormsModal
+        isOpen={formsModalOpen}
+        onClose={() => setFormsModalOpen(false)}
+        onApplyAnamnesisToExam={(text) => setDoctorNotes(prev => prev ? prev + '\n\n' + text : text)}
+      />
 
     </div>
   );

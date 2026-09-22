@@ -20,12 +20,85 @@ interface ExamRecord {
 let exams: ExamRecord[] = [];
 let nextId = 1;
 
+let users: Record<string, { role: string; email: string }> = {};
+let followUps: any[] = [];
+let nextFollowUpId = 1;
+
+import { dbSql } from "./src/db/index.js";
+import { users as usersSchema, followUps as followUpsSchema } from "./src/db/schema.js";
+import { eq } from "drizzle-orm";
+
 async function startServer() {
   const app = express();
   
   // Increase payload limit for base64 images
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
+
+  // 0. Users API
+  app.get("/api/users/:uid", async (req, res) => {
+    try {
+      const result = await dbSql.select().from(usersSchema).where(eq(usersSchema.id, req.params.uid));
+      if (result.length > 0) {
+        res.json(result[0]);
+      } else {
+        res.status(404).json({ error: "User not found" });
+      }
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post("/api/users/:uid", async (req, res) => {
+    try {
+      const { role, email } = req.body;
+      const uid = req.params.uid;
+      
+      const existing = await dbSql.select().from(usersSchema).where(eq(usersSchema.id, uid));
+      if (existing.length > 0) {
+         await dbSql.update(usersSchema).set({ role, email }).where(eq(usersSchema.id, uid));
+      } else {
+         await dbSql.insert(usersSchema).values({ id: uid, role, email });
+      }
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Follow Ups API
+  app.post("/api/follow_ups", async (req, res) => {
+    try {
+      const result = await dbSql.insert(followUpsSchema).values({
+        patientId: req.body.patientId,
+        patientName: req.body.patientName,
+        doctorId: req.body.doctorId,
+        examId: req.body.examId,
+        scheduledDate: new Date(req.body.scheduledDate),
+        severity: req.body.severity,
+        status: req.body.status || 'scheduled',
+        calendarEventId: req.body.calendarEventId
+      }).returning();
+      res.json({ success: true, followUp: result[0] });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get("/api/follow_ups", async (req, res) => {
+    try {
+      const { patientId } = req.query;
+      if (patientId) {
+        const result = await dbSql.select().from(followUpsSchema).where(eq(followUpsSchema.patientId, String(patientId)));
+        res.json(result);
+      } else {
+        const result = await dbSql.select().from(followUpsSchema);
+        res.json(result);
+      }
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
 
   // REST API Endpoints
   app.get("/api/health", (req, res) => {

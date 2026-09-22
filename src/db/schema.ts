@@ -13,3 +13,9 @@ export const followUps = pgTable("follow_ups", {
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+export const users = pgTable("users", {
+  id: varchar("id", { length: 255 }).primaryKey(),
+  role: varchar("role", { length: 50 }).notNull(),
+  email: varchar("email", { length: 255 }).notNull(),
+});

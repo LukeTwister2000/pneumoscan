@@ -1,7 +1,6 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Development mode rules - allows access without Firebase Auth
     match /{document=**} {
       allow read, write: if true;
     }
