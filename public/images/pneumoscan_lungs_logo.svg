@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="100%" height="100%">
+  <defs>
+    <!-- Background Glows -->
+    <radialGradient id="redGlow" cx="35%" cy="55%" r="45%">
+      <stop offset="0%" stop-color="#ef4444" stop-opacity="0.35"/>
+      <stop offset="70%" stop-color="#ef4444" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#ef4444" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blueGlow" cx="65%" cy="55%" r="45%">
+      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.35"/>
+      <stop offset="70%" stop-color="#3b82f6" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Lung Gradients -->
+    <linearGradient id="redLungGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f87171"/>
+      <stop offset="40%" stop-color="#ef4444"/>
+      <stop offset="85%" stop-color="#b91c1c"/>
+      <stop offset="100%" stop-color="#7f1d1d"/>
+    </linearGradient>
+
+    <linearGradient id="blueLungGrad" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="40%" stop-color="#3b82f6"/>
+      <stop offset="85%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#1e3a8a"/>
+    </linearGradient>
+
+    <!-- Trachea Gradient -->
+    <linearGradient id="tracheaGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ef4444"/>
+      <stop offset="35%" stop-color="#e2e8f0"/>
+      <stop offset="65%" stop-color="#e2e8f0"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+
+    <!-- Soft Glow Filter -->
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="3" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <!-- Ambient Backlight -->
+  <circle cx="65" cy="110" r="60" fill="url(#redGlow)"/>
+  <circle cx="135" cy="110" r="60" fill="url(#blueGlow)"/>
+
+  <!-- Trachea (Windpipe) -->
+  <g id="trachea" stroke-linecap="round">
+    <!-- Main stem rings -->
+    <path d="M 94 20 L 106 20" stroke="url(#tracheaGrad)" stroke-width="3" stroke-linecap="round"/>
+    <path d="M 93 28 L 107 28" stroke="url(#tracheaGrad)" stroke-width="3" stroke-linecap="round"/>
+    <path d="M 93 36 L 107 36" stroke="url(#tracheaGrad)" stroke-width="3" stroke-linecap="round"/>
+    <path d="M 94 44 L 106 44" stroke="url(#tracheaGrad)" stroke-width="3" stroke-linecap="round"/>
+    <path d="M 96 52 L 104 52" stroke="url(#tracheaGrad)" stroke-width="3" stroke-linecap="round"/>
+
+    <!-- Central pipe tubes -->
+    <path d="M 95 18 L 95 56 Q 95 65 82 74" fill="none" stroke="#f87171" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M 105 18 L 105 56 Q 105 65 118 74" fill="none" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+
+    <!-- Carina junction pulse -->
+    <circle cx="100" cy="58" r="3" fill="#ffffff" filter="url(#softGlow)"/>
+  </g>
+
+  <!-- LEFT LUNG (RED - Viewer's Left / Anatomical Right) -->
+  <g id="red-lung">
+    <!-- Outer Lung Contour -->
+    <path d="M 88 56
+             C 86 42 78 30 68 28
+             C 56 26 44 38 36 54
+             C 27 72 23 98 25 124
+             C 26 142 34 158 48 165
+             C 61 171 74 163 80 149
+             C 84 140 86 128 85 114
+             C 84 96 87 78 88 56 Z"
+          fill="url(#redLungGrad)"
+          fill-opacity="0.32"
+          stroke="#ef4444"
+          stroke-width="3"
+          stroke-linejoin="round"
+          filter="url(#softGlow)"/>
+
+    <!-- Lobe Highlight Inner Rim -->
+    <path d="M 66 33
+             C 57 32 47 42 41 55
+             C 33 72 30 94 31 118
+             C 33 138 38 152 49 157"
+          fill="none"
+          stroke="#fca5a5"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-opacity="0.75"/>
+
+    <!-- Bronchial Tree (Arterial / Red) -->
+    <!-- Primary lower branch -->
+    <path d="M 82 74 Q 68 88 56 112 Q 48 128 47 146" fill="none" stroke="#fee2e2" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- Upper apical branch -->
+    <path d="M 78 78 Q 66 65 62 46" fill="none" stroke="#fca5a5" stroke-width="2" stroke-linecap="round"/>
+    <path d="M 64 56 Q 52 52 45 62" fill="none" stroke="#f87171" stroke-width="1.5" stroke-linecap="round"/>
+    <!-- Middle branch -->
+    <path d="M 67 92 Q 52 95 40 90" fill="none" stroke="#fca5a5" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M 52 94 Q 44 104 38 112" fill="none" stroke="#f87171" stroke-width="1.4" stroke-linecap="round"/>
+    <!-- Deep basal branch -->
+    <path d="M 57 110 Q 68 126 68 144" fill="none" stroke="#f87171" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M 51 126 Q 44 136 40 148" fill="none" stroke="#f87171" stroke-width="1.3" stroke-linecap="round"/>
+
+    <!-- Synaptic Diagnostic Nodes -->
+    <circle cx="62" cy="46" r="2.2" fill="#ffffff"/>
+    <circle cx="45" cy="62" r="2" fill="#fecaca"/>
+    <circle cx="40" cy="90" r="2" fill="#ffffff"/>
+    <circle cx="38" cy="112" r="2" fill="#fca5a5"/>
+    <circle cx="47" cy="146" r="2.4" fill="#ffffff"/>
+    <circle cx="68" cy="144" r="2" fill="#fca5a5"/>
+  </g>
+
+  <!-- RIGHT LUNG (BLUE - Viewer's Right / Anatomical Left with Cardiac Notch) -->
+  <g id="blue-lung">
+    <!-- Outer Lung Contour with Cardiac Notch -->
+    <path d="M 112 56
+             C 114 42 122 30 132 28
+             C 144 26 156 38 164 54
+             C 173 72 177 98 175 124
+             C 174 142 166 158 152 165
+             C 139 171 126 163 120 149
+             C 116 138 116 126 119 116
+             C 122 106 122 96 116 88
+             C 112 80 111 68 112 56 Z"
+          fill="url(#blueLungGrad)"
+          fill-opacity="0.32"
+          stroke="#3b82f6"
+          stroke-width="3"
+          stroke-linejoin="round"
+          filter="url(#softGlow)"/>
+
+    <!-- Lobe Highlight Inner Rim -->
+    <path d="M 134 33
+             C 143 32 153 42 159 55
+             C 167 72 170 94 169 118
+             C 167 138 162 152 151 157"
+          fill="none"
+          stroke="#93c5fd"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-opacity="0.75"/>
+
+    <!-- Bronchial Tree (Venous / Blue) -->
+    <!-- Primary lower branch -->
+    <path d="M 118 74 Q 132 88 144 112 Q 152 128 153 146" fill="none" stroke="#eff6ff" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- Upper apical branch -->
+    <path d="M 122 78 Q 134 65 138 46" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round"/>
+    <path d="M 136 56 Q 148 52 155 62" fill="none" stroke="#60a5fa" stroke-width="1.5" stroke-linecap="round"/>
+    <!-- Lateral branch -->
+    <path d="M 133 92 Q 148 95 160 90" fill="none" stroke="#93c5fd" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M 148 94 Q 156 104 162 112" fill="none" stroke="#60a5fa" stroke-width="1.4" stroke-linecap="round"/>
+    <!-- Cardiac notch border & basal branch -->
+    <path d="M 143 110 Q 132 126 132 144" fill="none" stroke="#60a5fa" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M 149 126 Q 156 136 160 148" fill="none" stroke="#60a5fa" stroke-width="1.3" stroke-linecap="round"/>
+
+    <!-- Synaptic Diagnostic Nodes -->
+    <circle cx="138" cy="46" r="2.2" fill="#ffffff"/>
+    <circle cx="155" cy="62" r="2" fill="#bfdbfe"/>
+    <circle cx="160" cy="90" r="2" fill="#ffffff"/>
+    <circle cx="162" cy="112" r="2" fill="#93c5fd"/>
+    <circle cx="153" cy="146" r="2.4" fill="#ffffff"/>
+    <circle cx="132" cy="144" r="2" fill="#93c5fd"/>
+  </g>
+
+  <!-- Central Energy Sparkle / AI Pulse -->
+  <circle cx="100" cy="68" r="1.5" fill="#ffffff" opacity="0.9"/>
+  <circle cx="100" cy="100" r="2" fill="#38bdf8" opacity="0.6"/>
+</svg>

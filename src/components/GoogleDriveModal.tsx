@@ -118,7 +118,7 @@ export function GoogleDriveModal({
           <div>
             <div className="text-xs font-semibold text-white flex items-center gap-1.5">
               <FolderArchive className="w-4 h-4 text-blue-400" />
-              <span>Pasta de Destino: /PneumoScan Connect/Prontuarios</span>
+              <span>Pasta de Destino: /PneumoScan/Prontuarios</span>
             </div>
             <p className="text-[11px] text-gray-400 mt-0.5">
               Arquivos salvos com criptografia ponta a ponta e auditoria LGPD

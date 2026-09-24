@@ -23,13 +23,13 @@ import { DoctorQrLogin } from './components/DoctorQrLogin';
 import { MobileQrAuth } from './components/MobileQrAuth';
 import { ForgotPasswordModal } from './components/ForgotPasswordModal';
 import { WebAuthnModal } from './components/WebAuthnModal';
-import { SimulationBar } from './components/SimulationBar';
 import { useAuth } from './AuthContext';
 
 export default function App() {
   const { 
     user, 
     role, 
+    setRole,
     loading, 
     signInPatientWithGoogle, 
     signInDoctorWithGoogle, 
@@ -107,35 +107,21 @@ export default function App() {
     );
   }
 
-  const handleSimulationSwitchRole = (newRole: 'doctor' | 'patient') => {
-    if (newRole === 'doctor') {
-      signInDoctorWithCRM('CRM 12345/SP');
-    } else {
-      signInPatientWithID('gov', '000.000.000-00');
-    }
-  };
-
   if (user && role === 'patient') {
     return (
-      <div className="relative">
-        <PatientPortal onLogout={signOut} />
-        <SimulationBar 
-          currentRole="patient" 
-          onSwitchRole={handleSimulationSwitchRole} 
-        />
-      </div>
+      <PatientPortal 
+        onLogout={signOut} 
+        onSwitchToDoctor={() => setRole('doctor')} 
+      />
     );
   }
 
   if (user && role === 'doctor') {
     return (
-      <div className="relative">
-        <DoctorPortal onLogout={signOut} />
-        <SimulationBar 
-          currentRole="doctor" 
-          onSwitchRole={handleSimulationSwitchRole} 
-        />
-      </div>
+      <DoctorPortal 
+        onLogout={signOut} 
+        onSwitchToPatient={() => setRole('patient')} 
+      />
     );
   }
 
@@ -315,7 +301,7 @@ export default function App() {
             <ArrowLeft className="w-5 h-5"/>
           </button>
         )}
-        <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-red-500"></div>
+        <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-red-500 via-purple-500 to-blue-500"></div>
         
         {authError && (
           <div className="mx-auto max-w-[90%] mt-6 p-4 bg-orange-500/10 border border-orange-500/30 rounded-xl flex items-start gap-3">
@@ -328,11 +314,19 @@ export default function App() {
         )}
 
         <div className="text-center mt-4 mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-blue-600/10 border border-blue-500/20 text-blue-500 mb-4 shadow-lg shadow-blue-500/10">
-            <Stethoscope className="w-8 h-8" />
+          <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-[#0e131b] border border-blue-500/30 mb-4 shadow-xl shadow-blue-500/10 p-2 relative overflow-hidden group">
+            <div className="absolute inset-0 bg-gradient-to-tr from-red-500/10 via-transparent to-blue-500/15 pointer-events-none"></div>
+            <img 
+              src="/images/pneumoscan_lungs_logo.svg" 
+              alt="PneumoScan Logo - Pulmão Vermelho e Azul" 
+              className="w-full h-full object-contain filter drop-shadow-[0_0_12px_rgba(59,130,246,0.35)] group-hover:scale-105 transition-transform"
+              referrerPolicy="no-referrer"
+            />
           </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">PneumoScan Connect</h1>
-          <p className="text-sm text-gray-400 mt-1">Triagem radiológica e laudos com Inteligência Artificial</p>
+          <h1 className="text-3xl font-extrabold tracking-tight">
+            <span className="text-white">Pneumo</span><span className="text-blue-500">Scan</span>
+          </h1>
+          <p className="text-sm text-gray-400 mt-1">Triagem radiológica e laudos clínicos com Inteligência Artificial</p>
         </div>
 
         {/* View: Main Roles Selection */}
@@ -348,7 +342,7 @@ export default function App() {
                 </div>
                 <div className="text-left">
                   <h3 className="font-medium text-white mb-0.5">Portal do Paciente</h3>
-                  <p className="text-xs text-gray-400">Acesso a exames, laudos e teleconsulta</p>
+                  <p className="text-xs text-gray-400">Acesso via CPF (Gov.br) ou Plano de Saúde</p>
                 </div>
               </div>
               <div className="w-2 h-2 rounded-full bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.8)] opacity-50 group-hover:opacity-100 transition-opacity"></div>
@@ -364,7 +358,7 @@ export default function App() {
                 </div>
                 <div className="text-left">
                   <h3 className="font-medium text-white mb-0.5">Painel Clínico Integrado</h3>
-                  <p className="text-xs text-gray-400">Acesso via QR Code, CRM ou E-mail</p>
+                  <p className="text-xs text-gray-400">Acesso via CRM / UF, CPF ou E-mail</p>
                 </div>
               </div>
               <div className="w-2 h-2 rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.8)] opacity-50 group-hover:opacity-100 transition-opacity"></div>
@@ -372,38 +366,23 @@ export default function App() {
           </div>
         )}
 
-        {/* View: Patient Login Options */}
+        {/* View: Patient Login Options (Google and Email removed as requested) */}
         {view === 'patient_login' && !patientIdType && (
           <div className="space-y-3 animate-in fade-in zoom-in-95 duration-200">
             <h2 className="text-lg font-semibold text-white text-center mb-4">Opções de Acesso do Paciente</h2>
             <button
-              onClick={handlePatientGoogleSignIn}
-              disabled={!!authLoading}
-              className="w-full flex items-center justify-center gap-3 bg-white hover:bg-gray-100 text-gray-900 font-medium py-3 rounded-xl transition-all cursor-pointer disabled:opacity-50"
-            >
-              {authLoading === 'google' ? <Loader2 className="w-5 h-5 animate-spin" /> : <Mail className="w-5 h-5" />}
-              Entrar com Google
-            </button>
-            <button
               onClick={() => setPatientIdType('gov')}
-              className="w-full flex items-center justify-center gap-3 bg-blue-600 hover:bg-blue-500 text-white font-medium py-3 rounded-xl transition-all cursor-pointer"
+              className="w-full flex items-center justify-center gap-3 bg-blue-600 hover:bg-blue-500 text-white font-medium py-3.5 rounded-xl transition-all cursor-pointer shadow-lg shadow-blue-900/30"
             >
               <Fingerprint className="w-5 h-5" />
               Entrar com CPF (Gov.br)
             </button>
             <button
               onClick={() => setPatientIdType('insurance')}
-              className="w-full flex items-center justify-center gap-3 bg-gray-800 hover:bg-gray-700 text-white border border-gray-700 font-medium py-3 rounded-xl transition-all cursor-pointer"
+              className="w-full flex items-center justify-center gap-3 bg-gray-800 hover:bg-gray-700 text-white border border-gray-700 font-medium py-3.5 rounded-xl transition-all cursor-pointer"
             >
-              <ShieldCheck className="w-5 h-5" />
-              Identificação do Plano
-            </button>
-            <button
-              onClick={() => setPatientIdType('email')}
-              className="w-full flex items-center justify-center gap-3 bg-gray-900 hover:bg-gray-800 text-gray-200 border border-gray-800 font-medium py-3 rounded-xl transition-all cursor-pointer"
-            >
-              <Mail className="w-5 h-5 text-blue-400" />
-              Entrar com E-mail e Senha
+              <ShieldCheck className="w-5 h-5 text-blue-400" />
+              Identificação do Plano de Saúde
             </button>
           </div>
         )}
@@ -447,65 +426,26 @@ export default function App() {
           </form>
         )}
 
-        {/* View: Doctor Login Options */}
+        {/* View: Doctor Login Options (Image/QR/WebAuthn options removed as requested) */}
         {view === 'doctor_login' && !doctorIdType && (
           <div className="space-y-3 animate-in fade-in zoom-in-95 duration-200">
             <h2 className="text-lg font-semibold text-white text-center mb-4">Opções de Acesso Médico</h2>
             
-            {/* Highlighted Feature: QR Code Mobile Login */}
-            <button
-              onClick={() => setDoctorIdType('qr')}
-              className="w-full flex items-center justify-between p-3.5 bg-gradient-to-r from-red-600/20 via-orange-600/15 to-red-600/20 hover:from-red-600/30 hover:to-orange-600/30 border border-red-500/40 text-white font-semibold rounded-xl transition-all cursor-pointer group shadow-lg shadow-red-950/30"
-            >
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-red-600 text-white shadow-md">
-                  <QrCode className="w-5 h-5" />
-                </div>
-                <div className="text-left">
-                  <div className="text-sm font-bold text-white flex items-center gap-2">
-                    <span>Escanear QR Code com Celular</span>
-                    <span className="text-[10px] bg-red-500 text-white px-1.5 py-0.5 rounded font-mono font-normal">
-                      Instantâneo
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-gray-400 font-normal">
-                    Aponte a câmera do seu smartphone para autorizar
-                  </p>
-                </div>
-              </div>
-              <Smartphone className="w-4 h-4 text-red-400 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-
-            {/* Biometric WebAuthn Button */}
-            <button
-              onClick={() => setWebAuthnModalOpen(true)}
-              className="w-full flex items-center justify-between p-3.5 bg-gradient-to-r from-emerald-600/20 via-teal-600/15 to-emerald-600/20 hover:from-emerald-600/30 hover:to-teal-600/30 border border-emerald-500/40 text-white font-semibold rounded-xl transition-all cursor-pointer group shadow-lg shadow-emerald-950/30"
-            >
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-emerald-600 text-white shadow-md">
-                  <Fingerprint className="w-5 h-5" />
-                </div>
-                <div className="text-left">
-                  <div className="text-sm font-bold text-white flex items-center gap-2">
-                    <span>Biometria Digital / Face ID</span>
-                    <span className="text-[10px] bg-emerald-500 text-white px-1.5 py-0.5 rounded font-mono font-normal">
-                      WebAuthn
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-gray-400 font-normal">
-                    Reconhecimento biométrico seguro via hardware FIDO2
-                  </p>
-                </div>
-              </div>
-              <ShieldCheck className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
-            </button>
-
+            {/* Primary Medical Access: CRM / UF */}
             <button
               onClick={() => setDoctorIdType('crm')}
-              className="w-full flex items-center justify-center gap-3 bg-gray-800 hover:bg-gray-700 text-white border border-gray-700 font-medium py-3 rounded-xl transition-all cursor-pointer"
+              className="w-full flex items-center justify-center gap-3 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white font-semibold py-3.5 rounded-xl transition-all cursor-pointer shadow-lg shadow-red-950/40 border border-red-500/30"
             >
-              <Stethoscope className="w-5 h-5 text-red-400" />
-              Acesso via CRM / UF
+              <Stethoscope className="w-5 h-5 text-white" />
+              <span>Acesso via CRM / UF</span>
+            </button>
+
+            <button
+              onClick={() => setDoctorIdType('cpf')}
+              className="w-full flex items-center justify-center gap-3 bg-blue-600/80 hover:bg-blue-600 text-white font-medium py-3 rounded-xl transition-all cursor-pointer border border-blue-500/30"
+            >
+              <Fingerprint className="w-5 h-5" />
+              <span>Entrar com CPF</span>
             </button>
 
             <button
@@ -513,15 +453,7 @@ export default function App() {
               className="w-full flex items-center justify-center gap-3 bg-gray-900 hover:bg-gray-800 text-gray-200 border border-gray-800 font-medium py-3 rounded-xl transition-all cursor-pointer"
             >
               <Mail className="w-5 h-5 text-blue-400" />
-              Entrar com E-mail e Senha
-            </button>
-
-            <button
-              onClick={() => setDoctorIdType('cpf')}
-              className="w-full flex items-center justify-center gap-3 bg-blue-600/80 hover:bg-blue-600 text-white font-medium py-3 rounded-xl transition-all cursor-pointer"
-            >
-              <Fingerprint className="w-5 h-5" />
-              Entrar com CPF
+              <span>Entrar com E-mail e Senha</span>
             </button>
 
             <button
@@ -530,7 +462,7 @@ export default function App() {
               className="w-full flex items-center justify-center gap-3 bg-white hover:bg-gray-100 text-gray-900 font-medium py-3 rounded-xl transition-all cursor-pointer disabled:opacity-50"
             >
               {authLoading === 'doctor_google' ? <Loader2 className="w-5 h-5 animate-spin" /> : <Mail className="w-5 h-5" />}
-              Entrar com Google
+              <span>Entrar com Google</span>
             </button>
           </div>
         )}
@@ -615,18 +547,18 @@ export default function App() {
           </form>
         )}
 
-        {/* View: Email & Password Form (for both Doctor and Patient) */}
-        {((view === 'doctor_login' && doctorIdType === 'email') || (view === 'patient_login' && patientIdType === 'email')) && (
+        {/* View: Email & Password Form (Doctor Access) */}
+        {(view === 'doctor_login' && doctorIdType === 'email') && (
           <form 
-            onSubmit={(e) => handleEmailSignIn(e, view === 'doctor_login' ? 'doctor' : 'patient')} 
+            onSubmit={(e) => handleEmailSignIn(e, 'doctor')} 
             className="space-y-4 animate-in fade-in zoom-in-95 duration-200"
           >
             <div className="text-center">
               <h2 className="text-lg font-semibold text-white">
-                {isSignUpMode ? 'Criar Conta' : 'Acesso com E-mail'}
+                {isSignUpMode ? 'Criar Conta Médica' : 'Acesso Médico com E-mail'}
               </h2>
               <p className="text-xs text-gray-400 mt-1">
-                {view === 'doctor_login' ? 'Painel Clínico de Pneumologia' : 'Portal do Paciente'}
+                Painel Clínico de Pneumologia
               </p>
             </div>
 
@@ -640,7 +572,7 @@ export default function App() {
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
                   placeholder="seu.email@exemplo.com"
-                  className="w-full bg-[#0b0e14] border border-gray-700 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-all"
+                  className="w-full bg-[#0b0e14] border border-gray-700 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-red-500 transition-all"
                 />
               </div>
             </div>
@@ -651,7 +583,7 @@ export default function App() {
                 {!isSignUpMode && (
                   <button
                     type="button"
-                    onClick={() => openForgotPassword(view === 'doctor_login' ? 'doctor' : 'patient')}
+                    onClick={() => openForgotPassword('doctor')}
                     className="text-xs text-blue-400 hover:text-blue-300 transition-colors flex items-center gap-1 cursor-pointer font-medium"
                   >
                     <KeyRound className="w-3 h-3" />
@@ -667,7 +599,7 @@ export default function App() {
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full bg-[#0b0e14] border border-gray-700 rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-all font-mono"
+                  className="w-full bg-[#0b0e14] border border-gray-700 rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-red-500 transition-all font-mono"
                 />
                 <button
                   type="button"
@@ -679,7 +611,7 @@ export default function App() {
               </div>
             </div>
 
-            {isSignUpMode && view === 'doctor_login' && (
+            {isSignUpMode && (
               <div>
                 <label className="text-xs font-medium text-gray-300 mb-1 block">Número do CRM / UF (Opcional)</label>
                 <input
@@ -695,11 +627,7 @@ export default function App() {
             <button
               type="submit"
               disabled={!!authLoading || !emailInput || !passwordInput}
-              className={`w-full py-3 text-white font-medium rounded-xl transition-all disabled:opacity-50 cursor-pointer shadow-lg flex items-center justify-center gap-2 ${
-                view === 'doctor_login' 
-                  ? 'bg-red-600 hover:bg-red-500 shadow-red-900/30' 
-                  : 'bg-blue-600 hover:bg-blue-500 shadow-blue-900/30'
-              }`}
+              className="w-full py-3 text-white font-medium rounded-xl transition-all disabled:opacity-50 cursor-pointer shadow-lg flex items-center justify-center gap-2 bg-red-600 hover:bg-red-500 shadow-red-900/30"
             >
               {authLoading === 'email' ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -708,7 +636,7 @@ export default function App() {
               ) : (
                 <LogIn className="w-4 h-4" />
               )}
-              {isSignUpMode ? 'Criar Conta e Acessar' : 'Entrar na Plataforma'}
+              {isSignUpMode ? 'Criar Conta Médica' : 'Entrar no Painel Clínico'}
             </button>
 
             <div className="flex items-center justify-between pt-2">
@@ -722,10 +650,7 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => {
-                  if (view === 'doctor_login') setDoctorIdType(null);
-                  else setPatientIdType(null);
-                }}
+                onClick={() => setDoctorIdType(null)}
                 className="text-xs text-gray-400 hover:text-white transition-colors cursor-pointer"
               >
                 Voltar às opções
@@ -738,7 +663,7 @@ export default function App() {
         <div className="mt-8 pt-5 border-t border-gray-800/50 text-center flex flex-col items-center gap-2">
           <button
             type="button"
-            onClick={() => openForgotPassword(view === 'doctor_login' ? 'doctor' : 'patient')}
+            onClick={() => openForgotPassword('doctor')}
             className="text-xs text-gray-400 hover:text-blue-400 transition-colors flex items-center gap-1.5 cursor-pointer py-0.5"
           >
             <KeyRound className="w-3.5 h-3.5 text-blue-400" />
@@ -747,7 +672,7 @@ export default function App() {
 
           <div className="flex items-center gap-2 text-xs text-emerald-400/80 bg-emerald-400/10 px-3 py-1.5 rounded-full mt-1">
             <div className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></div>
-            <span>Autenticação Segura Firebase</span>
+            <span>Autenticação Segura PneumoScan</span>
           </div>
           <p className="text-[10px] text-gray-500 uppercase tracking-wider">Protegido por Criptografia LGPD E2E</p>
         </div>
@@ -769,12 +694,6 @@ export default function App() {
           setWebAuthnModalOpen(false);
           await signInDoctorWithCRM(cred.crm || 'CRM 12345/SP');
         }}
-      />
-
-      {/* Global Simulation & Test Control Dock */}
-      <SimulationBar
-        currentRole={role}
-        onSwitchRole={handleSimulationSwitchRole}
       />
     </div>
   );

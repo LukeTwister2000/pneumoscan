@@ -12,11 +12,16 @@ import {
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { LGPDModal } from './components/LGPDModal';
+import { WORKSPACE_SCOPES } from './services/googleWorkspace';
 
 interface AuthContextType {
   user: User | null;
   role: 'doctor' | 'patient' | null;
+  setRole: (role: 'doctor' | 'patient' | null) => void;
   loading: boolean;
+  token: string | null;
+  isWorkspaceConnected: boolean;
+  connectGoogleWorkspace: () => Promise<string | null>;
   signInPatientWithGoogle: () => Promise<void>;
   signInDoctorWithGoogle: () => Promise<void>;
   signInPatientWithID: (type: 'gov' | 'insurance', id: string) => Promise<void>;
@@ -35,17 +40,56 @@ function toSafeId(id: string): string {
   return id.trim().replace(/[\/\s\\]+/g, '_').replace(/[^a-zA-Z0-9_\-\.]/g, '');
 }
 
+// In-memory access token cache per Workspace Guidelines (never stored in localStorage)
+let cachedAccessToken: string | null = null;
+
+export const DEFAULT_DOCTOR_SESSION = {
+  uid: 'doc_dr_silveira',
+  displayName: 'Dr. Lucas Silveira (CRM 12345/SP)',
+  email: 'crm12345sp@doctor.local',
+  isAnonymous: true
+};
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [role, setRole] = useState<'doctor' | 'patient' | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [token, setToken] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(() => cachedAccessToken);
+
+  const connectGoogleWorkspace = async (): Promise<string | null> => {
+    const provider = new GoogleAuthProvider();
+    WORKSPACE_SCOPES.forEach(scope => provider.addScope(scope));
+    try {
+      const result = await signInWithPopup(auth, provider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        cachedAccessToken = credential.accessToken;
+        setToken(credential.accessToken);
+        if (result.user) {
+          setUser(result.user);
+          const docRef = doc(db, 'users', result.user.uid);
+          await setDoc(docRef, { 
+            email: result.user.email, 
+            displayName: result.user.displayName,
+            workspaceConnected: true,
+            lastConnectedAt: new Date().toISOString()
+          }, { merge: true });
+        }
+        return credential.accessToken;
+      }
+    } catch (err) {
+      console.warn('Workspace auth popup notice:', err);
+    }
+    return null;
+  };
 
   useEffect(() => {
     // 1. Prioritize active verified mock session if present in localStorage
     const savedMockUser = localStorage.getItem('mock_user');
     const savedMockRole = localStorage.getItem('mock_role');
+    const userLoggedOut = localStorage.getItem('user_logged_out') === 'true';
+
     if (savedMockUser && savedMockRole) {
       try {
         setUser(JSON.parse(savedMockUser));
@@ -55,6 +99,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localStorage.removeItem('mock_user');
         localStorage.removeItem('mock_role');
       }
+    } else if (!userLoggedOut) {
+      // Default immediately to Clinical Doctor Panel so the app directly opens in the working portal
+      localStorage.setItem('mock_user', JSON.stringify(DEFAULT_DOCTOR_SESSION));
+      localStorage.setItem('mock_role', 'doctor');
+      setUser(DEFAULT_DOCTOR_SESSION as any);
+      setRole('doctor');
+      setLoading(false);
     }
 
     const unsub = auth.onAuthStateChanged(async (u) => {
@@ -84,9 +135,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           console.error(e);
         }
       } else if (!currentMockUser) {
-        setUser(null);
-        setRole(null);
-        setToken(null);
+        const isLoggedOut = localStorage.getItem('user_logged_out') === 'true';
+        if (!isLoggedOut) {
+          localStorage.setItem('mock_user', JSON.stringify(DEFAULT_DOCTOR_SESSION));
+          localStorage.setItem('mock_role', 'doctor');
+          setUser(DEFAULT_DOCTOR_SESSION as any);
+          setRole('doctor');
+        } else {
+          setUser(null);
+          setRole(null);
+          cachedAccessToken = null;
+          setToken(null);
+        }
       }
       setLoading(false);
     });
@@ -94,9 +154,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signInPatientWithGoogle = async () => {
+    localStorage.removeItem('user_logged_out');
     const provider = new GoogleAuthProvider();
+    WORKSPACE_SCOPES.forEach(s => provider.addScope(s));
     try {
       const result = await signInWithPopup(auth, provider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        cachedAccessToken = credential.accessToken;
+        setToken(credential.accessToken);
+      }
       if (result.user) {
         localStorage.removeItem('mock_user');
         localStorage.removeItem('mock_role');
@@ -118,20 +185,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signInDoctorWithGoogle = async () => {
+    localStorage.removeItem('user_logged_out');
     const provider = new GoogleAuthProvider();
-    provider.addScope('https://www.googleapis.com/auth/calendar.events');
+    WORKSPACE_SCOPES.forEach(s => provider.addScope(s));
     try {
       const result = await signInWithPopup(auth, provider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
       if (credential?.accessToken) {
+        cachedAccessToken = credential.accessToken;
         setToken(credential.accessToken);
-        localStorage.setItem('google_token', credential.accessToken); // Store for easy retrieval in API
       }
       if (result.user) {
         localStorage.removeItem('mock_user');
         localStorage.removeItem('mock_role');
         const docRef = doc(db, 'users', result.user.uid);
-        await setDoc(docRef, { role: 'doctor', email: result.user.email, displayName: result.user.displayName }, { merge: true });
+        await setDoc(docRef, { role: 'doctor', email: result.user.email, displayName: result.user.displayName, workspaceConnected: true }, { merge: true });
         setUser(result.user);
         setRole('doctor');
       }
@@ -148,6 +216,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signInPatientWithID = async (type: 'gov' | 'insurance', id: string) => {
+    localStorage.removeItem('user_logged_out');
     const trimmedId = id.trim();
     const cleanId = toSafeId(trimmedId);
     const mockEmail = `${type}_${cleanId}@patient.local`;
@@ -185,6 +254,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signInDoctorWithCPF = async (cpf: string) => {
+    localStorage.removeItem('user_logged_out');
     const trimmedCpf = cpf.trim();
     const cleanCpf = toSafeId(trimmedCpf);
     const mockEmail = `${cleanCpf}@doctor.local`;
@@ -221,6 +291,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signInDoctorWithCRM = async (crm: string) => {
+    localStorage.removeItem('user_logged_out');
     const trimmedCrm = crm.trim();
     const cleanCrm = toSafeId(trimmedCrm);
     const mockEmail = `${cleanCrm}@doctor.local`;
@@ -437,9 +508,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     try { await fbSignOut(auth); } catch(e) {}
+    localStorage.setItem('user_logged_out', 'true');
     localStorage.removeItem('mock_user');
     localStorage.removeItem('mock_role');
     localStorage.removeItem('google_token');
+    cachedAccessToken = null;
+    setToken(null);
     setRole(null);
     setUser(null);
   };
@@ -448,7 +522,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider value={{ 
       user, 
       role, 
+      setRole,
       loading, 
+      token,
+      isWorkspaceConnected: Boolean(token),
+      connectGoogleWorkspace,
       signInPatientWithGoogle, 
       signInDoctorWithGoogle, 
       signInPatientWithID, 

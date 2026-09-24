@@ -124,7 +124,7 @@ export async function registerWebAuthnBiometrics(doctorCrm: string, doctorName: 
         publicKey: {
           challenge,
           rp: {
-            name: 'PneumoScan Connect',
+            name: 'PneumoScan',
             id: window.location.hostname || undefined
           },
           user: {

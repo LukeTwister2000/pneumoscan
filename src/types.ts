@@ -42,7 +42,11 @@ export interface ActivityLog {
     | 'PASSWORD_RESET_REQUESTED'
     | 'EXAM_DIAGNOSED'
     | 'DRIVE_BACKUP'
-    | 'FORMS_SYNC';
+    | 'FORMS_SYNC'
+    | 'MEET_CREATED'
+    | 'GMAIL_SENT'
+    | 'CALENDAR_SCHEDULED'
+    | 'FORMS_CREATED';
   userId?: string;
   userRole?: 'doctor' | 'patient' | 'system';
   displayName?: string;
@@ -87,5 +91,71 @@ export interface WebAuthnCredential {
   registeredAt: string;
   deviceName?: string;
 }
+
+export interface TeleconsultationSession {
+  id: string;
+  examId?: string;
+  patientName: string;
+  patientEmail?: string;
+  doctorName: string;
+  doctorCrm?: string;
+  scheduledTime: string;
+  durationMinutes: number;
+  meetingUri: string;
+  meetingCode: string;
+  status: 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  createdAt: string;
+  calendarEventId?: string;
+  diagnosisSummary?: string;
+  isSimulated?: boolean;
+}
+
+export interface HospitalFormQuestion {
+  title: string;
+  description?: string;
+  type: 'TEXT' | 'PARAGRAPH' | 'CHOICE' | 'CHECKBOX';
+  required: boolean;
+  options?: string[];
+}
+
+export interface HospitalFormTemplate {
+  id: string;
+  formId?: string;
+  title: string;
+  description: string;
+  category: 'TRIAGEM_RESPIRATORIA' | 'ANAMNESE_PRE_CONSULTA' | 'CONSENTIMENTO_TCLE' | 'POS_PNEUMONIA_FOLLOWUP';
+  hospitalStandard: string;
+  responderUri?: string;
+  editUri?: string;
+  questions: HospitalFormQuestion[];
+  isPublished?: boolean;
+  createdAt: string;
+  responseCount?: number;
+}
+
+export interface GmailEmailDraft {
+  to: string;
+  patientName: string;
+  subject: string;
+  bodyText: string;
+  bodyHtml?: string;
+  category: 'LAUDO_CLINICO' | 'CONVITE_TELECONSULTA_MEET' | 'FORMULARIO_HOSPITALAR' | 'RECEITA_MEDICA';
+  examId?: string;
+  meetLink?: string;
+  formUrl?: string;
+}
+
+export interface CalendarEventItem {
+  id: string;
+  summary: string;
+  description?: string;
+  start: { dateTime?: string; date?: string };
+  end: { dateTime?: string; date?: string };
+  meetLink?: string;
+  patientName?: string;
+  htmlLink?: string;
+  isSimulated?: boolean;
+}
+
 
 

@@ -134,11 +134,18 @@ export function MobileQrAuth({ sessionId, onDone }: MobileQrAuthProps) {
         {/* Header Branding */}
         <div className="flex items-center justify-between pb-4 border-b border-gray-800">
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-red-600/10 border border-red-500/20 flex items-center justify-center text-red-500">
-              <Stethoscope className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-xl bg-[#0f141d] border border-blue-500/30 p-1 flex items-center justify-center shrink-0 shadow-md">
+              <img 
+                src="/images/pneumoscan_lungs_logo.svg" 
+                alt="PneumoScan - Pulmão" 
+                className="w-full h-full object-contain filter drop-shadow-[0_0_6px_rgba(59,130,246,0.4)]"
+                referrerPolicy="no-referrer"
+              />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white tracking-tight leading-tight">PneumoScan Connect</h2>
+              <h2 className="text-base font-extrabold tracking-tight leading-tight">
+                <span className="text-white">Pneumo</span><span className="text-blue-500">Scan</span>
+              </h2>
               <p className="text-[11px] text-gray-400">Autorização Remota de Dispositivo</p>
             </div>
           </div>
